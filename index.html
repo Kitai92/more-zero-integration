@@ -488,8 +488,45 @@
   </div>
 
   <script>
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxLB0wmFOrNd-fzn-Uise4kut8DNmDl5GgDlgL39loa49XEc0FOfDppZXFkc3lrE-E0Aw/exec';
+    const API_URL = '__INTEGRATION_API_URL__';
     const TOTAL_ASSESSMENTS = 34;
+
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    const TG_INIT_DATA = (tg && tg.initData) || '';
+
+    /** Экранирование данных из таблицы перед вставкой в HTML. */
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /**
+     * Единая точка вызова бэкенда: POST text/plain (без preflight),
+     * initData всегда в теле, ошибка сервера = исключение.
+     */
+    async function api(action, params = {}) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
+      });
+      if (!res.ok) throw new Error('Сервер ответил ' + res.status);
+      const data = await res.json();
+      if (!data.success && data.role !== 'unauthorized') {
+        const err = new Error(data.error || 'Неизвестная ошибка сервера');
+        err.authError = !!data.auth_error;
+        throw err;
+      }
+      return data;
+    }
+
+    function showFatal(text) {
+      document.getElementById('loading-bar').classList.add('hidden');
+      document.getElementById('view-unauthorized').classList.remove('hidden');
+      document.getElementById('user-role-badge').innerText = 'Ошибка';
+      document.getElementById('detected-tg-id').innerText = text;
+    }
 
     const QUIZ_LINKS_MAP = {
       'Тест по ценностям': { form: 'https://forms.gle/LbfcgxsRQn9L5huL9', sheet: '' },
@@ -519,7 +556,7 @@
     };
 
     let currentRole = 'trainee';
-    let currentMentorName = 'Добрый Зайчик';
+    let currentMentorName = '';
     let activeStudentName = '';
     let currentRecords = [];
     let modalDecision = 'Сдано';
@@ -534,50 +571,36 @@
     let trainerAnswerLocked = false;
 
     window.onload = function() {
-      if (window.Telegram && window.Telegram.WebApp) {
-        window.Telegram.WebApp.ready();
-        window.Telegram.WebApp.expand();
+      if (tg) {
+        tg.ready();
+        tg.expand();
       }
       initAppAuth();
       setInterval(updateCountdowns, 1000);
     };
 
     async function initAppAuth() {
-      let tgId = '';
-      let tgUser = '';
-
-      if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user) {
-        tgId = window.Telegram.WebApp.initDataUnsafe.user.id;
-        tgUser = window.Telegram.WebApp.initDataUnsafe.user.username || '';
-      }
-
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('id')) tgId = urlParams.get('id');
-      if (urlParams.get('user')) tgUser = urlParams.get('user');
-
-      if (!tgId && !tgUser) {
-        tgUser = 'Даня Рассохин';
+      if (!TG_INIT_DATA) {
+        showFatal('Откройте приложение через бота @MMGhelpersbot');
+        return;
       }
 
       try {
-        const response = await fetch(`${API_URL}?action=auth&tg_id=${tgId}&username=${encodeURIComponent(tgUser)}`);
-        const data = await response.json();
-
+        const data = await api('auth');
         document.getElementById('loading-bar').classList.add('hidden');
 
-        if (data.success) {
-          if (data.role === 'mentor') {
-            setupMentorScreen(data);
-          } else if (data.role === 'trainee') {
-            setupTraineeScreen(data);
-          }
+        if (data.success && data.role === 'mentor') {
+          setupMentorScreen(data);
+        } else if (data.success && data.role === 'trainee') {
+          setupTraineeScreen(data);
         } else {
           document.getElementById('view-unauthorized').classList.remove('hidden');
-          document.getElementById('detected-tg-id').innerText = data.detected_id || tgId || tgUser;
+          document.getElementById('detected-tg-id').innerText = data.detected_id || '—';
           document.getElementById('user-role-badge').innerText = 'Гость';
         }
       } catch (err) {
         console.error('Ошибка авторизации:', err);
+        showFatal(err.message);
       }
     }
 
@@ -618,9 +641,9 @@
         return `
           <div class="p-2.5 border-2 border-nbBorder rounded-xl ${rowBg} flex items-center justify-between">
             <div>
-              <span class="text-[10px] font-black text-gray-500 uppercase block">Неделя ${r.week_id} • ${r.type}</span>
-              <h5 class="text-xs font-black leading-tight">${r.title}</h5>
-              ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${r.timestamp}</span>` : ''}
+              <span class="text-[10px] font-black text-gray-500 uppercase block">Неделя ${esc(r.week_id)} • ${esc(r.type)}</span>
+              <h5 class="text-xs font-black leading-tight">${esc(r.title)}</h5>
+              ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${esc(r.timestamp)}</span>` : ''}
             </div>
             <div>${badge}</div>
           </div>
@@ -635,8 +658,8 @@
         debtsContainer.innerHTML = debts.map(d => `
           <div class="p-2.5 border-2 border-nbBorder rounded-xl bg-red-50 flex items-center justify-between">
             <div>
-              <h5 class="text-xs font-black">${d.title}</h5>
-              <span class="text-[10px] font-bold text-gray-500">Неделя ${d.week_id} • Попыток: ${d.attempts}</span>
+              <h5 class="text-xs font-black">${esc(d.title)}</h5>
+              <span class="text-[10px] font-bold text-gray-500">Неделя ${esc(d.week_id)} • Попыток: ${esc(d.attempts)}</span>
             </div>
             <span class="bg-nbPink text-white border border-nbBorder px-2 py-0.5 rounded text-[10px] font-black uppercase">Хвост</span>
           </div>
@@ -672,7 +695,7 @@
         document.getElementById('quiz-unlocked-link').classList.remove('hidden');
 
         selector.innerHTML = pendingQuizzes.map(q => `
-          <option value="${q.title}">[Н${q.week_id}] ${q.title} (${q.status})</option>
+          <option value="${esc(q.title)}">[Н${esc(q.week_id)}] ${esc(q.title)} (${esc(q.status)})</option>
         `).join('');
 
         onSelectTraineeQuiz(pendingQuizzes[0].title);
@@ -699,22 +722,19 @@
     }
 
     async function checkMyQuizAccess() {
-      const name = document.getElementById('trainee-name-display').innerText;
       document.getElementById('loading-bar').classList.remove('hidden');
       document.getElementById('loading-text').innerText = 'Синхронизация зачетов...';
 
       try {
-        const response = await fetch(`${API_URL}?action=get_student_live&name=${encodeURIComponent(name)}`);
-        const data = await response.json();
-        if (data.success) {
-          myQuizAccessUntil = data.quiz_access_until || 0;
-          currentRecords = data.records || [];
-          renderTraineeData(data.passed_count, data.debts_count, currentRecords);
-          evaluateQuizState();
-          showToast('Статус обновлен', myQuizAccessUntil > Date.now() ? 'Доступ активен!' : 'Доступ закрыт');
-        }
+        const data = await api('get_student_live');
+        myQuizAccessUntil = data.quiz_access_until || 0;
+        currentRecords = data.records || [];
+        renderTraineeData(data.passed_count, data.debts_count, currentRecords);
+        evaluateQuizState();
+        showToast('Статус обновлен', myQuizAccessUntil > Date.now() ? 'Доступ активен!' : 'Доступ закрыт');
       } catch (err) {
         console.error(err);
+        showToast('Ошибка', err.message);
       } finally {
         setTimeout(() => document.getElementById('loading-bar').classList.add('hidden'), 250);
       }
@@ -736,8 +756,7 @@
       document.getElementById('loading-text').innerText = 'Загрузка вопросов тренажера...';
 
       try {
-        const response = await fetch(`${API_URL}?action=get_practice_questions&topic=${encodeURIComponent(category)}&count=${trainerTargetCount}`);
-        const data = await response.json();
+        const data = await api('get_practice_questions', { topic: category, count: trainerTargetCount });
 
         if (data.success && data.questions && data.questions.length > 0) {
           startTrainerWithQuestions(data.questions);
@@ -746,7 +765,7 @@
         }
       } catch (err) {
         console.error('Ошибка загрузки тренажера:', err);
-        showToast('Ошибка сети', 'Не удалось загрузить вопросы');
+        showToast('Ошибка', err.message || 'Не удалось загрузить вопросы');
       } finally {
         document.getElementById('loading-bar').classList.add('hidden');
       }
@@ -781,7 +800,7 @@
                 onclick="handleTrainerAnswer(this)" 
                 class="trainer-opt-btn w-full text-left p-2.5 rounded-xl border-2 border-nbBorder bg-white font-bold text-xs shadow-brutal-sm brutal-btn transition-colors">
           <span class="inline-block w-5 h-5 rounded-md bg-yellow-100 border border-nbBorder text-center font-black mr-2 text-[11px] leading-tight">${String.fromCharCode(65 + i)}</span>
-          <span class="opt-label">${opt}</span>
+          <span class="opt-label">${esc(opt)}</span>
         </button>
       `).join('');
     }
@@ -869,9 +888,8 @@
         studentsDashboardList = students;
         applyMentorDashboardUI(students);
       } else {
-        const res = await fetch(`${API_URL}?action=get_mentor_dashboard`);
-        const dash = await res.json();
-        if (dash.success && dash.students) {
+        const dash = await api('get_mentor_dashboard');
+        if (dash.students && dash.students.length) {
           studentsDashboardList = dash.students;
           applyMentorDashboardUI(dash.students);
         }
@@ -880,7 +898,7 @@
 
     function applyMentorDashboardUI(students) {
       const optionsHtml = students.map(s => `
-        <option value="${s.name}">${s.name}</option>
+        <option value="${esc(s.name)}">${esc(s.name)}</option>
       `).join('');
 
       document.getElementById('sheet-student-select').innerHTML = optionsHtml;
@@ -897,10 +915,9 @@
       document.getElementById('loading-text').innerText = `Синхронизация: ${studentName}...`;
 
       try {
-        const response = await fetch(`${API_URL}?action=get_student_live&name=${encodeURIComponent(studentName)}`);
-        const data = await response.json();
+        const data = await api('get_student_live', { name: studentName });
 
-        if (data.success && data.records) {
+        if (data.records) {
           currentRecords = data.records;
           renderMentorSheet(currentRecords);
 
@@ -912,6 +929,7 @@
         }
       } catch (err) {
         console.error(err);
+        showToast('Ошибка', err.message);
       } finally {
         setTimeout(() => document.getElementById('loading-bar').classList.add('hidden'), 250);
       }
@@ -944,22 +962,15 @@
       btn.disabled = true;
 
       try {
-        await fetch(API_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify({
-            action: 'toggle_quiz_access',
-            student_name: targetStudent,
-            enable: enable
-          })
-        });
+        const data = await api('toggle_quiz_access', { student_name: targetStudent, enable: enable });
 
+        const studentObj = studentsDashboardList.find(s => s.name === targetStudent);
+        if (studentObj) studentObj.quiz_access_until = data.quiz_access_until || 0;
+        updateAccessCardStatus(targetStudent);
         showToast(enable ? 'Доступ открыт!' : 'Доступ закрыт', `${targetStudent}`);
-        setTimeout(() => loadStudentLiveRecords(targetStudent), 400);
       } catch (err) {
         console.error(err);
-        showToast('Ошибка сети', 'Не удалось связаться с сервером');
+        showToast('Не сохранено', err.message);
       } finally {
         btn.disabled = false;
       }
@@ -1011,9 +1022,9 @@
         return `
           <div class="p-2.5 border-2 border-nbBorder rounded-xl ${rowBg} flex items-center justify-between">
             <div class="pr-2">
-              <span class="text-[10px] font-black text-gray-500 block uppercase">Н${r.week_id} • ${r.type}</span>
-              <h5 class="text-xs font-extrabold leading-tight">${r.title}</h5>
-              ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${r.timestamp} • ${r.evaluator || ''}</span>` : ''}
+              <span class="text-[10px] font-black text-gray-500 block uppercase">Н${esc(r.week_id)} • ${esc(r.type)}</span>
+              <h5 class="text-xs font-extrabold leading-tight">${esc(r.title)}</h5>
+              ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${esc(r.timestamp)} • ${esc(r.evaluator)}</span>` : ''}
               
               ${quizLinks ? `
                 <div class="flex gap-2 mt-1">
@@ -1087,21 +1098,15 @@
       saveBtn.disabled = true;
       saveBtn.innerHTML = '<span>⏳ Запись в таблицу...</span>';
 
-      const payload = {
-        action: 'mentor_set_status',
-        student_name: activeStudentName,
-        assessment_name: assessmentTitle,
-        status: modalDecision,
-        mentor_name: currentMentorName,
-        feedback: feedback
-      };
+      const record = currentRecords.find(r => r.title === assessmentTitle);
 
       try {
-        await fetch(API_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify(payload)
+        await api('mentor_set_status', {
+          student_name: activeStudentName,
+          record_id: record ? record.record_id : '',
+          assessment_name: assessmentTitle,
+          status: modalDecision,
+          feedback: feedback
         });
 
         showToast('Зафиксировано!', `${assessmentTitle} ➔ ${modalDecision}`);
@@ -1109,7 +1114,7 @@
         setTimeout(() => loadStudentLiveRecords(activeStudentName), 500);
       } catch (err) {
         console.error(err);
-        showToast('Ошибка сети', 'Не удалось связаться с таблицей');
+        showToast('Не сохранено', err.message);
       } finally {
         saveBtn.disabled = false;
         saveBtn.innerHTML = '<span>Записать с таймштампом</span>';

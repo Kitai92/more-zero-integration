@@ -158,7 +158,23 @@
   </div>
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwh2kIefikECKiIJ3uAgdDDb7czaAabvEgk5mHRN8aW7llktxD1sxXkWn1oU1Oiq6Z20A/exec';
+  const API_URL = '__STRESS_API_URL__';
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  async function api(action, params = {}) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action, initData }, params))
+    });
+    if (!res.ok) throw new Error('Сервер ответил ' + res.status);
+    return res.json();
+  }
 
   const CRITERIA = [
     {
@@ -201,21 +217,23 @@
   let currentScores = new Array(8).fill(null);
 
   const tg = window.Telegram?.WebApp;
-  let userId = '';
   let initData = '';
 
   if (tg) {
     tg.ready();
     tg.expand();
     initData = tg.initData || '';
-    userId = String(tg.initDataUnsafe?.user?.id || '');
   }
 
   async function init() {
     renderCriteria();
+    if (!initData) {
+      document.getElementById('loader').textContent = 'Откройте приложение через бота @MMGhelpersbot.';
+      document.getElementById('testerBadge').textContent = 'Нет доступа';
+      return;
+    }
     try {
-      const res = await fetch(`${API_URL}?uid=${encodeURIComponent(userId)}`);
-      const json = await res.json();
+      const json = await api('load');
 
       document.getElementById('loader').style.display = 'none';
 
@@ -268,7 +286,7 @@
 
     const sheetSelect = document.getElementById('sheetSelect');
     const sheets = db[bar] || [];
-    sheetSelect.innerHTML = sheets.map((s, i) => `<option value="${i}">${s.sheetName}</option>`).join('');
+    sheetSelect.innerHTML = sheets.map((s, i) => `<option value="${i}">${esc(s.sheetName)}</option>`).join('');
     onSheetChange();
   }
 
@@ -284,7 +302,7 @@
 
     empSelect.innerHTML = sheet.staff.map((emp, i) => {
       const mark = emp.total !== null ? `✅ ${emp.total}%` : '⏳';
-      return `<option value="${i}">${emp.name} (${mark})</option>`;
+      return `<option value="${i}">${esc(emp.name)} (${mark})</option>`;
     }).join('');
 
     onEmpChange();
@@ -344,18 +362,12 @@
     btn.textContent = 'Сохраняем...';
 
     try {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        body: JSON.stringify({
-          userId: userId,
-          initData: initData,
-          sheetName: sheet.sheetName,
-          employeeName: emp.name,
-          scores: currentScores,
-          comment: comment
-        })
+      const json = await api('submit', {
+        sheetName: sheet.sheetName,
+        employeeName: emp.name,
+        scores: currentScores,
+        comment: comment
       });
-      const json = await res.json();
       if (!json.ok) throw new Error(json.error);
 
       emp.scores = [...currentScores];
@@ -364,8 +376,9 @@
       document.getElementById('empSelect').value = empIdx;
       onEmpChange();
 
+      const reportNote = json.reportSent === false ? '\n⚠️ Отчёт в Telegram не отправился — проверь BOT_TOKEN.' : '';
       if (tg) {
-        tg.showAlert(`Готово! Результат ${emp.name} (${json.totalPct}%) записан в «${sheet.sheetName}».`);
+        tg.showAlert(`Готово! Результат ${emp.name} (${json.totalPct}%) записан в «${sheet.sheetName}».${reportNote}`);
       } else {
         alert(`Сохранено! Итог: ${json.totalPct}%`);
       }
