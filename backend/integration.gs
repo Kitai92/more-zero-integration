@@ -19,7 +19,7 @@ const SHEETS = {
 const APP_URL = 'https://kitai92.github.io/more-zero-integration/';
 
 // Колонки листа Assessments (1-based)
-const A_COL = { ID: 1, WEEK: 2, TITLE: 3, TYPE: 4, COUNT: 5, PASSING: 6, DESC: 7, FORM: 8, RESPONSES: 9 };
+const A_COL = { ID: 1, WEEK: 2, TITLE: 3, TYPE: 4, COUNT: 5, PASSING: 6, DESC: 7, FORM: 8, RESPONSES: 9, BAR: 10 };
 // Quiz_Questions: Assessment_ID | Q_Num | Type (open/choice) | Question | Options (через «|») | Answer
 const Q_HEADERS = ['Assessment_ID', 'Q_Num', 'Type', 'Question', 'Options', 'Answer'];
 // Quiz_Attempts
@@ -30,7 +30,7 @@ const AT = AT_HEADERS.reduce((o, h, i) => { o[h] = i; return o; }, {});
 const ACTIVE_ATTEMPT = ['Выдано', 'На проверке'];
 
 // Колонки листа Students (1-based)
-const S_COL = { TG_ID: 1, NAME: 2, MENTOR: 3, MENTOR_ID: 4, START: 5, END: 6, WEEK: 7, STATUS: 8, QUIZ_ACCESS_UNTIL: 9 };
+const S_COL = { TG_ID: 1, NAME: 2, MENTOR: 3, MENTOR_ID: 4, START: 5, END: 6, WEEK: 7, STATUS: 8, QUIZ_ACCESS_UNTIL: 9, BAR: 10 };
 // Колонки листа Progress_and_Debts (1-based)
 const P_COL = { ID: 1, STUDENT: 2, WEEK: 3, TITLE: 4, TYPE: 5, STATUS: 6, ATTEMPTS: 7, TIMESTAMP: 8, EVALUATOR: 9, FEEDBACK: 10 };
 
@@ -52,7 +52,8 @@ function onOpen() {
 function onEdit(e) {
   if (!e || !e.range) return;
   const sheet = e.range.getSheet();
-  if (sheet.getName() === SHEETS.STUDENTS && e.range.getColumn() === S_COL.NAME && e.value) {
+  const col = e.range.getColumn();
+  if (sheet.getName() === SHEETS.STUDENTS && (col === S_COL.NAME || col === S_COL.BAR) && e.value) {
     generateMissingStudentRecords();
   }
 }
@@ -74,7 +75,7 @@ function generateMissingStudentRecords() {
     const students = [];
     for (let i = 1; i < studentsData.length; i++) {
       const name = String(studentsData[i][S_COL.NAME - 1]).trim();
-      if (name) students.push(name);
+      if (name) students.push({ name, bar: studentsData[i][S_COL.BAR - 1] });
     }
 
     const existingSet = new Set();
@@ -86,12 +87,15 @@ function generateMissingStudentRecords() {
     }
 
     const rowsToAdd = [];
-    students.forEach(studentName => {
+    students.forEach(student => {
+      const studentName = student.name;
       for (let k = 1; k < assessmentsData.length; k++) {
         const weekId = assessmentsData[k][1];
         const title = String(assessmentsData[k][2]).trim();
         const type = assessmentsData[k][3];
         if (!title) continue;
+        // Тест своего бара: колонка Bar в Assessments пустая = общий для всех
+        if (!barMatches(student.bar, assessmentsData[k][A_COL.BAR - 1])) continue;
 
         const key = studentName + '___' + normTitle(title);
         if (!existingSet.has(key)) {
@@ -108,6 +112,25 @@ function generateMissingStudentRecords() {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Бар стажёра и бар теста. Пустой бар теста — тест общий.
+ * Бар стажёра: "More", "Zero" или оба через запятую / "оба".
+ * Пока бар стажёра не указан, тесты конкретного бара ему не выдаются.
+ */
+function parseBars(value) {
+  const v = String(value || '').toLowerCase();
+  if (!v.trim()) return [];
+  if (v.indexOf('оба') !== -1 || v.indexOf('все') !== -1) return ['more', 'zero'];
+  return v.split(/[,;\/\s]+/).map(x => x.trim()).filter(Boolean);
+}
+
+function barMatches(studentBar, assessmentBar) {
+  const need = parseBars(assessmentBar);
+  if (need.length === 0) return true;
+  const have = parseBars(studentBar);
+  return need.some(b => have.indexOf(b) !== -1);
 }
 
 // ==================== ПРОВЕРКА ПОДПИСИ TELEGRAM ====================
@@ -268,6 +291,7 @@ function handleAuth(ss, me) {
         start_date: d[S_COL.START - 1],
         current_week: d[S_COL.WEEK - 1],
         status: d[S_COL.STATUS - 1],
+        bar: String(d[S_COL.BAR - 1] || '').trim(),
         quiz_access_until: parseAccess(d[S_COL.QUIZ_ACCESS_UNTIL - 1])
       },
       passed_count: countStatus(records, ['Сдано']),
@@ -450,6 +474,7 @@ function getFastMentorDashboard(ss) {
       name: sName,
       mentor: sData[i][S_COL.MENTOR - 1],
       current_week: sData[i][S_COL.WEEK - 1],
+      bar: String(sData[i][S_COL.BAR - 1] || '').trim(),
       passed_count: st.passed,
       debts_count: st.debts,
       quiz_access_until: parseAccess(sData[i][S_COL.QUIZ_ACCESS_UNTIL - 1])

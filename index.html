@@ -619,7 +619,7 @@
 
       const s = data.student;
       document.getElementById('trainee-name-display').innerText = s.name;
-      document.getElementById('trainee-week-tag').innerText = `Неделя ${s.current_week} из 10`;
+      document.getElementById('trainee-week-tag').innerText = `Неделя ${s.current_week} из 10` + (s.bar ? ` · ${s.bar}` : '');
 
       currentRecords = data.records || [];
       renderTraineeData(data.passed_count, data.debts_count, currentRecords);
@@ -1003,7 +1003,7 @@
 
     function applyMentorDashboardUI(students) {
       document.getElementById('sheet-student-select').innerHTML = students.map(s => `
-        <option value="${esc(s.name)}">${esc(s.name)}</option>
+        <option value="${esc(s.name)}">${esc(s.name)}${s.bar ? ' · ' + esc(s.bar) : ''}</option>
       `).join('');
       activeStudentName = students[0].name;
       loadStudentLiveRecords(activeStudentName);
