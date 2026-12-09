@@ -116,9 +116,6 @@
     <button onclick="copyMyTelegramId()" class="w-full bg-nbYellow border-2 border-nbBorder font-black py-2.5 rounded-xl shadow-brutal-sm brutal-btn text-xs uppercase">
       Скопировать ID
     </button>
-    <a href="./stress-test/" class="block w-full bg-nbCyan border-2 border-nbBorder font-black py-2.5 rounded-xl shadow-brutal-sm brutal-btn text-xs uppercase text-center">
-      ⚡ Перейти к стресс-тесту
-    </a>
   </div>
 
   <!-- ==================== ЭКРАН: СТАЖЕР ==================== -->
@@ -358,16 +355,16 @@
 
   <!-- ==================== ЭКРАН: КАБИНЕТ МЕНТОРА ==================== -->
   <div id="view-mentor" class="hidden space-y-4">
-    <nav class="grid grid-cols-3 gap-1.5">
+    <nav class="grid grid-cols-3 gap-1.5" id="mentor-nav">
       <button onclick="setMentorTab('sheet')" id="m-nav-sheet" class="py-2.5 text-[11px] font-black border-2 border-nbBorder rounded-xl bg-white shadow-brutal-sm brutal-btn tab-active">
         📊 ВЕДОМОСТЬ
       </button>
       <button onclick="setMentorTab('access')" id="m-nav-access" class="py-2.5 text-[11px] font-black border-2 border-nbBorder rounded-xl bg-white shadow-brutal-sm brutal-btn">
         🔓 ДОСТУП
       </button>
-      <a href="./stress-test/" class="py-2.5 text-[11px] font-black border-2 border-nbBorder rounded-xl bg-nbCyan text-nbBorder shadow-brutal-sm brutal-btn text-center flex items-center justify-center">
+      <button onclick="setMentorTab('stress')" id="m-nav-stress" class="hidden py-2.5 text-[11px] font-black border-2 border-nbBorder rounded-xl bg-nbCyan shadow-brutal-sm brutal-btn">
         ⚡ СТРЕСС-ТЕСТ
-      </a>
+      </button>
     </nav>
 
     <!-- Хедер ментора -->
@@ -487,6 +484,62 @@
     </div>
   </div>
 
+  <!-- ==================== ЭКРАН: СТАРШИЙ (только стресс-тест) ==================== -->
+  <div id="view-senior" class="hidden mb-4">
+    <div class="bg-nbCyan border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal">
+      <span class="bg-white text-nbBorder border-2 border-nbBorder px-2 py-0.5 rounded-md text-[10px] font-black uppercase">Старший бармен</span>
+      <h2 class="text-xl font-black mt-1" id="senior-display-name">Старший</h2>
+      <p class="text-xs font-bold text-gray-700">Ежемесячный стресс-тест More & Zero</p>
+    </div>
+  </div>
+
+  <!-- ==================== СТРЕСС-ТЕСТ (вкладка ментора / экран старшего) ==================== -->
+  <section id="stress-section" class="hidden space-y-3 mt-4">
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" onclick="stressSelectBar('More')" id="stress-bar-More" class="py-2.5 text-sm font-black border-2 border-nbBorder rounded-xl bg-white shadow-brutal-sm brutal-btn uppercase">More</button>
+      <button type="button" onclick="stressSelectBar('Zero')" id="stress-bar-Zero" class="py-2.5 text-sm font-black border-2 border-nbBorder rounded-xl bg-white shadow-brutal-sm brutal-btn uppercase">Zero</button>
+    </div>
+
+    <select id="stress-sheet-select" onchange="stressOnSheetChange()" class="w-full bg-yellow-50 border-2 border-nbBorder rounded-xl p-2.5 text-xs font-black shadow-brutal-sm"></select>
+
+    <div id="stress-warn" class="hidden bg-nbPink text-white border-2 border-nbBorder rounded-xl p-3 text-xs font-bold leading-snug shadow-brutal-sm"></div>
+
+    <div id="stress-roster" class="bg-white border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal"></div>
+
+    <div id="stress-current" class="text-xs font-bold text-gray-700 px-1"></div>
+
+    <details class="bg-white border-2 border-nbBorder rounded-xl p-3 text-xs font-bold shadow-brutal-sm">
+      <summary class="font-black uppercase cursor-pointer">Шкала оценки (0 — 1)</summary>
+      <ul class="mt-2 space-y-1 text-gray-700 leading-snug">
+        <li><b>0</b> — не знает ответ / отвечает на другой вопрос.</li>
+        <li><b>0.25</b> — знает не полностью / не может сформулировать.</li>
+        <li><b>0.5</b> — неуверенно, не знает деталей / дат / мест, жаргонизмы.</li>
+        <li><b>0.75</b> — знает ответ, но есть неточности в формулировках.</li>
+        <li><b>1</b> — чёткий, полный ответ по стандарту.</li>
+      </ul>
+    </details>
+
+    <div id="stress-criteria" class="space-y-2.5"></div>
+
+    <div class="bg-white border-2 border-nbBorder rounded-xl p-3 shadow-brutal-sm">
+      <label class="text-xs font-black uppercase block mb-1.5">Комментарий / зоны роста</label>
+      <textarea id="stress-comment" rows="2" placeholder="Например: плавает в выдержке бурбонов и истории Негрони" class="w-full bg-yellow-50 border-2 border-nbBorder rounded-lg p-2 text-xs font-bold focus:outline-none"></textarea>
+    </div>
+  </section>
+
+  <!-- Нижняя панель стресс-теста -->
+  <div id="stress-footer" class="hidden fixed bottom-0 left-0 right-0 z-40 bg-nbBg border-t-[2.5px] border-nbBorder p-3">
+    <div class="max-w-md mx-auto flex items-center gap-3">
+      <div class="shrink-0">
+        <span class="text-[10px] font-black uppercase text-gray-600 block leading-none">Общий балл</span>
+        <span id="stress-total" class="text-lg font-black">—</span>
+      </div>
+      <button id="stress-submit" onclick="stressSubmit()" disabled class="flex-1 bg-nbGreen border-2 border-nbBorder py-3 rounded-xl font-black text-xs uppercase shadow-brutal-sm brutal-btn disabled:opacity-40 disabled:cursor-not-allowed">
+        Сохранить в таблицу
+      </button>
+    </div>
+  </div>
+
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbxcnnapp9RO_WYrUfWHiXDjiqfzyll_diSkfXYA0tWsoYQHcv87SnvLrgaww02MAtIWfw/exec';
     const TOTAL_ASSESSMENTS = 34;
@@ -585,22 +638,35 @@
         return;
       }
 
-      try {
-        const data = await api('auth');
-        document.getElementById('loading-bar').classList.add('hidden');
+      // Оба бэкенда опрашиваются параллельно: роль в «Интеграции» + доступ к стресс-тесту
+      const [authRes, stressRes] = await Promise.allSettled([api('auth'), stressApi('load')]);
+      document.getElementById('loading-bar').classList.add('hidden');
 
-        if (data.success && data.role === 'mentor') {
-          setupMentorScreen(data);
-        } else if (data.success && data.role === 'trainee') {
-          setupTraineeScreen(data);
-        } else {
-          document.getElementById('view-unauthorized').classList.remove('hidden');
-          document.getElementById('detected-tg-id').innerText = data.detected_id || '—';
-          document.getElementById('user-role-badge').innerText = 'Гость';
-        }
-      } catch (err) {
-        console.error('Ошибка авторизации:', err);
-        showFatal(err.message);
+      if (stressRes.status === 'fulfilled' && stressRes.value.ok) {
+        stressState.allowed = true;
+        stressState.testerName = stressRes.value.testerName;
+        stressState.db = stressRes.value.data || { More: [], Zero: [] };
+      }
+
+      if (authRes.status === 'rejected') {
+        console.error('Ошибка авторизации:', authRes.reason);
+        // Интеграция недоступна, но стресс-тест открыт — пускаем как старшего
+        if (stressState.allowed) { setupSeniorScreen(); return; }
+        showFatal(authRes.reason.message);
+        return;
+      }
+
+      const data = authRes.value;
+      if (data.success && data.role === 'mentor') {
+        setupMentorScreen(data);
+      } else if (data.success && data.role === 'trainee') {
+        setupTraineeScreen(data);
+      } else if (stressState.allowed) {
+        setupSeniorScreen();
+      } else {
+        document.getElementById('view-unauthorized').classList.remove('hidden');
+        document.getElementById('detected-tg-id').innerText = data.detected_id || '—';
+        document.getElementById('user-role-badge').innerText = 'Гость';
       }
     }
 
@@ -878,6 +944,15 @@
     async function setupMentorScreen(data) {
       currentRole = 'mentor';
       document.getElementById('view-mentor').classList.remove('hidden');
+      if (stressState.allowed) {
+        document.getElementById('m-nav-stress').classList.remove('hidden');
+        stressInit();
+        if (new URLSearchParams(location.search).get('tab') === 'stress') setMentorTab('stress');
+      } else {
+        const nav = document.getElementById('mentor-nav');
+        nav.classList.remove('grid-cols-3');
+        nav.classList.add('grid-cols-2');
+      }
       document.getElementById('user-role-badge').innerText = 'Ментор';
       document.getElementById('mentor-display-name').innerText = data.name;
       document.getElementById('mentor-bars-info').innerText = 'Бары: ' + (data.bars || 'More & Zero');
@@ -1077,10 +1152,13 @@
 
       setModalDecision(record.status === 'Сдано' ? 'Сдано' : (record.status === 'Хвост' ? 'Хвост' : 'Ожидает'));
       document.getElementById('mentor-modal').classList.remove('hidden');
+      setBackButton(closeMentorModal);
     };
 
     function closeMentorModal() {
       document.getElementById('mentor-modal').classList.add('hidden');
+      const activeTab = ['access', 'stress'].find(t => document.getElementById('m-nav-' + t).classList.contains('tab-active'));
+      setBackButton(activeTab ? () => setMentorTab('sheet') : null);
     }
 
     function setModalDecision(d) {
@@ -1139,6 +1217,248 @@
         document.getElementById('mentor-tab-' + t).classList.toggle('hidden', t !== tab);
         document.getElementById('m-nav-' + t).classList.toggle('tab-active', t === tab);
       });
+      const isStress = tab === 'stress';
+      document.getElementById('m-nav-stress').classList.toggle('tab-active', isStress);
+      stressShow(isStress);
+      setBackButton(tab !== 'sheet' ? () => setMentorTab('sheet') : null);
+      window.scrollTo(0, 0);
+    }
+
+    /** Системная кнопка «Назад» Telegram: показываем, когда есть куда вернуться. */
+    let backHandler = null;
+    function setBackButton(handler) {
+      if (!tg || !tg.BackButton) return;
+      if (backHandler) tg.BackButton.offClick(backHandler);
+      backHandler = handler;
+      if (handler) { tg.BackButton.onClick(handler); tg.BackButton.show(); }
+      else tg.BackButton.hide();
+    }
+
+    // ==================== СТРЕСС-ТЕСТ ====================
+    const STRESS_API_URL = 'https://script.google.com/macros/s/AKfycbzW826vA3hv-4cnGtzxucEdAqsJEzkDtEXXf2Xioc01WLIaYNjdJjILSqnJPheCEA8CVQ/exec';
+
+    const STRESS_CRITERIA = [
+      ['Коктейли Авторские', 'Описать 2 напитка из авторской карты: суть названия, состав (с описательными прилагательными), органолептика, история, концепция напитка как части коктейльной карты.'],
+      ['Коктейли Классические', 'Описать 2 известных классических напитка: название, состав (с описательными прилагательными), органолептика, история (кто придумал, в каком баре, когда, для чего).'],
+      ['Приоритеты', 'Называются 2 случайные цифры: вспомнить приоритет и полностью описать по интеграции — какие шаги предпринимаются, почему это важно, для чего совершается действие.'],
+      ['Кухня', 'Называются 2 блюда: что это за блюдо, полный состав (с описательными прилагательными), органолептика, к какому напитку подойдёт.'],
+      ['Крепкий Алкоголь', 'Называются 2 бренда с полок: категория напитка, классификация, страна производства, выдержка, краткая история / отличительная черта бренда.'],
+      ['Бренд бара', 'Описать 2 аспекта из велком-бука: о чём говорится в аспекте, почему это важно, в чём проявляется.'],
+      ['Глоссарий', 'Дать определение 2 терминам из глоссария бармена: в идеале как в файле, можно подробнее.'],
+      ['Практика', 'Приготовить 1 смешанный напиток (не из карты) в формате общения с гостем. По рецепту (или обоснованный и проговорённый твист), баланс сахар/кислота, техника (охлаждённый бокал, стир и т.п.).']
+    ];
+    const STRESS_SCORES = [0, 0.25, 0.5, 0.75, 1];
+    const STRESS_SCORE_BG = { '0': '#FF6584', '0.25': '#FFB27A', '0.5': '#FFE853', '0.75': '#C6F28B', '1': '#84EC6B' };
+
+    const stressState = { allowed: false, testerName: '', db: { More: [], Zero: [] }, bar: 'More', empIdx: -1, scores: new Array(8).fill(null), inited: false };
+
+    async function stressApi(action, params = {}) {
+      const res = await fetch(STRESS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
+      });
+      if (!res.ok) throw new Error('Сервер ответил ' + res.status);
+      return res.json();
+    }
+
+    function setupSeniorScreen() {
+      currentRole = 'senior';
+      document.getElementById('user-role-badge').innerText = 'Старший';
+      document.getElementById('senior-display-name').innerText = stressState.testerName;
+      document.getElementById('view-senior').classList.remove('hidden');
+      stressInit();
+      stressShow(true);
+    }
+
+    function stressShow(visible) {
+      document.getElementById('stress-section').classList.toggle('hidden', !visible);
+      document.getElementById('stress-footer').classList.toggle('hidden', !visible);
+    }
+
+    function stressInit() {
+      if (stressState.inited) return;
+      stressState.inited = true;
+      document.getElementById('stress-criteria').innerHTML = STRESS_CRITERIA.map(([title, desc], idx) => `
+        <div class="bg-white border-2 border-nbBorder rounded-xl p-3 shadow-brutal-sm">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-xs font-black uppercase">${idx + 1}. ${esc(title)}</span>
+            <button type="button" onclick="document.getElementById('stress-help-${idx}').classList.toggle('hidden')" class="w-6 h-6 rounded-full border-2 border-nbBorder bg-yellow-50 text-[11px] font-black">?</button>
+          </div>
+          <div id="stress-help-${idx}" class="hidden text-[11px] font-bold text-gray-700 bg-yellow-50 border-l-4 border-nbBorder rounded p-2 mb-2 leading-snug">${esc(desc)}</div>
+          <div class="grid grid-cols-5 gap-1.5">
+            ${STRESS_SCORES.map(v => `<button type="button" data-idx="${idx}" data-val="${v}" onclick="stressSetScore(${idx}, ${v})" class="stress-score py-2 border-2 border-nbBorder rounded-lg text-xs font-black bg-white">${v}</button>`).join('')}
+          </div>
+        </div>`).join('');
+      stressSelectBar('More');
+    }
+
+    function stressSelectBar(bar) {
+      stressState.bar = bar;
+      ['More', 'Zero'].forEach(b => {
+        const btn = document.getElementById('stress-bar-' + b);
+        btn.classList.toggle('tab-active', b === bar);
+        btn.classList.toggle('bg-white', b !== bar);
+      });
+      const sheets = stressState.db[bar] || [];
+      document.getElementById('stress-sheet-select').innerHTML =
+        sheets.map((sh, i) => `<option value="${i}">${esc(sh.sheetName)}</option>`).join('');
+      stressOnSheetChange();
+    }
+
+    function stressSheet() {
+      return (stressState.db[stressState.bar] || [])[document.getElementById('stress-sheet-select').value];
+    }
+
+    function stressStatus(emp) {
+      return emp.status || (emp.total !== null && emp.total !== undefined ? 'done' : 'none');
+    }
+
+    function stressOnSheetChange() {
+      const sheet = stressSheet();
+      const warn = document.getElementById('stress-warn');
+      if (sheet && sheet.missing && sheet.missing.length) {
+        warn.classList.remove('hidden');
+        warn.innerHTML = `⚠️ На листе «${esc(sheet.sheetName)}» нет колонок: <b>${sheet.missing.map(esc).join(', ')}</b>. Сохранять нельзя, пока колонку не вернут в таблицу.`;
+      } else {
+        warn.classList.add('hidden');
+      }
+
+      if (!sheet || !sheet.staff.length) {
+        stressState.empIdx = -1;
+        document.getElementById('stress-roster').innerHTML = '<p class="text-xs font-bold text-gray-500">На листе нет сотрудников</p>';
+      } else {
+        const firstPending = sheet.staff.findIndex(e => stressStatus(e) !== 'done');
+        stressState.empIdx = firstPending >= 0 ? firstPending : 0;
+        stressRenderRoster();
+      }
+      stressOnEmpChange();
+    }
+
+    function stressChip(emp, i) {
+      const st = stressStatus(emp);
+      const sel = i === stressState.empIdx;
+      const bg = st === 'done' ? 'bg-nbGreen' : st === 'partial' ? 'bg-nbYellow' : 'bg-white';
+      const mark = st === 'done' ? '✅' : st === 'partial' ? '✏️' : '⏳';
+      const extra = st === 'done' && emp.total !== null ? ` · ${emp.total}%` : st === 'partial' ? ` · ${emp.filled || 0}/8` : '';
+      return `<button type="button" onclick="stressPickEmp(${i})" class="${bg} border-2 border-nbBorder rounded-full px-2.5 py-1.5 text-[11px] font-black brutal-btn ${sel ? 'shadow-brutal ring-2 ring-nbCyan' : 'shadow-brutal-sm'}">${mark} ${esc(emp.name)}${extra}</button>`;
+    }
+
+    function stressRenderRoster() {
+      const sheet = stressSheet();
+      if (!sheet) return;
+      const items = sheet.staff.map((e, i) => ({ e, i }));
+      const pending = items.filter(x => stressStatus(x.e) !== 'done');
+      const done = items.filter(x => stressStatus(x.e) === 'done');
+      const pct = Math.round(done.length / items.length * 100);
+
+      document.getElementById('stress-roster').innerHTML = `
+        <div class="flex justify-between items-baseline mb-2">
+          <span class="text-sm font-black uppercase">Сдали ${done.length} из ${items.length}</span>
+          <span class="text-xs font-black">${pct}%</span>
+        </div>
+        <div class="w-full h-4 bg-white border-2 border-nbBorder rounded-full overflow-hidden p-0.5 mb-3">
+          <div class="h-full bg-nbGreen rounded-full" style="width:${pct}%"></div>
+        </div>
+        ${pending.length
+          ? `<div class="text-[10px] font-black uppercase text-gray-500 mb-1.5">Ещё не сдали · ${pending.length}</div>
+             <div class="flex flex-wrap gap-1.5 mb-3">${pending.map(x => stressChip(x.e, x.i)).join('')}</div>`
+          : '<div class="text-xs font-black mb-3">🎉 Сдали все</div>'}
+        ${done.length
+          ? `<div class="text-[10px] font-black uppercase text-gray-500 mb-1.5">Сдали · ${done.length}</div>
+             <div class="flex flex-wrap gap-1.5">${done.map(x => stressChip(x.e, x.i)).join('')}</div>`
+          : ''}`;
+    }
+
+    function stressPickEmp(i) {
+      stressState.empIdx = i;
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+      stressRenderRoster();
+      stressOnEmpChange();
+    }
+
+    function stressCurrentEmp() {
+      const sheet = stressSheet();
+      return sheet && stressState.empIdx >= 0 ? sheet.staff[stressState.empIdx] : null;
+    }
+
+    function stressOnEmpChange() {
+      const emp = stressCurrentEmp();
+      const label = document.getElementById('stress-current');
+      if (emp) {
+        const st = stressStatus(emp);
+        const info = st === 'done'
+          ? `уже сдал${emp.date ? ' ' + esc(emp.date) : ''}${emp.total !== null ? ' — ' + emp.total + '%' : ''}. Сохранение перезапишет результат.`
+          : st === 'partial' ? 'оценки заполнены частично.' : 'ещё не сдавал.';
+        label.innerHTML = `Оцениваешь: <b class="text-nbBorder">${esc(emp.name)}</b> — ${info}`;
+      } else {
+        label.innerHTML = '';
+      }
+      stressState.scores = emp && emp.scores ? [...emp.scores] : new Array(8).fill(null);
+      document.getElementById('stress-comment').value = '';
+      stressUpdateScores();
+    }
+
+    function stressSetScore(idx, val) {
+      stressState.scores[idx] = val;
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+      stressUpdateScores();
+    }
+
+    function stressUpdateScores() {
+      document.querySelectorAll('.stress-score').forEach(btn => {
+        const on = stressState.scores[Number(btn.dataset.idx)] === Number(btn.dataset.val);
+        btn.style.background = on ? STRESS_SCORE_BG[btn.dataset.val] : '#FFFFFF';
+        btn.style.boxShadow = on ? '2px 2px 0 #121212' : 'none';
+      });
+
+      const filled = stressState.scores.filter(v => v !== null);
+      const total = document.getElementById('stress-total');
+      const btn = document.getElementById('stress-submit');
+      const sheet = stressSheet();
+      if (!filled.length) {
+        total.textContent = '—';
+      } else {
+        const pct = (filled.reduce((a, b) => a + b, 0) / 8 * 100).toFixed(1);
+        total.textContent = `${pct}% (${filled.length}/8)`;
+      }
+      btn.disabled = filled.length < 8 || !stressCurrentEmp() || !!(sheet && sheet.missing && sheet.missing.length);
+    }
+
+    async function stressSubmit() {
+      const sheet = stressSheet();
+      const emp = stressCurrentEmp();
+      if (!sheet || !emp) return;
+      const btn = document.getElementById('stress-submit');
+      btn.disabled = true;
+      btn.textContent = 'Сохраняем...';
+
+      try {
+        const json = await stressApi('submit', {
+          sheetName: sheet.sheetName,
+          employeeName: emp.name,
+          scores: stressState.scores,
+          comment: document.getElementById('stress-comment').value
+        });
+        if (!json.ok) throw new Error(json.error);
+
+        const now = new Date();
+        Object.assign(emp, {
+          scores: [...stressState.scores], total: Number(json.totalPct), status: 'done', filled: 8,
+          date: String(now.getDate()).padStart(2, '0') + '.' + String(now.getMonth() + 1).padStart(2, '0')
+        });
+        stressRenderRoster();
+        stressOnEmpChange();
+        const note = json.reportSent === false ? ' Отчёт в Telegram не отправился.' : '';
+        showToast('Записано!', `${emp.name}: ${json.totalPct}%.${note}`);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+      } catch (e) {
+        showToast('Не сохранено', e.message);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+      } finally {
+        btn.textContent = 'Сохранить в таблицу';
+        stressUpdateScores();
+      }
     }
 
     function copyMyTelegramId() {
