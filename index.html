@@ -1129,6 +1129,9 @@
       if (tab === 'quizzes') {
         evaluateQuizState();
       }
+      if (tab === 'materials' && !document.getElementById('notion-links-items').innerHTML.trim()) {
+        openNotionCategory('intro');
+      }
     }
 
     function setMentorTab(tab) {
@@ -1144,19 +1147,92 @@
       alert('Ваш ID скопирован: ' + text);
     }
 
-    function openNotionCategory(cat) {
-      const titles = { intro: 'Стандарты', lab: 'Лаборатория', spirits: 'Спириты', ttk: 'ТТК' };
-      document.getElementById('notion-category-title').innerText = 'Материалы: ' + titles[cat];
-      const container = document.getElementById('notion-links-items');
-      container.innerHTML = `
-        <a href="https://aeolian-manta-3ae.notion.site/691bd08c3d2b4b6493dec6bd7f5db73e" target="_blank" class="p-2.5 border-2 border-nbBorder rounded-xl flex items-center justify-between bg-white hover:bg-yellow-50 shadow-brutal-sm brutal-btn block text-black text-decoration-none">
-          <div class="flex items-center gap-2">
-            <span>📄</span>
-            <span class="text-xs font-extrabold">Открыть раздел базы знаний Notion</span>
+    const NOTION_BASE = 'https://aeolian-manta-3ae.notion.site/';
+    const NOTION_ROOT = '691bd08c3d2b4b6493dec6bd7f5db73e';
+    const NOTION_LINKS = {
+      intro: {
+        title: 'Стандарты',
+        items: [
+          ['📔', 'Материалы интеграции (стандарты сервиса, welcome book, PDF)', NOTION_ROOT],
+          ['🪪', 'Карточка первого дня', '1d78eb2a09ca441393e171ae83bf5cb8'],
+          ['🧩', 'Функциональные таблицы ролей', '3ad5124330164eea896122c6eb95fd56'],
+          ['❓', 'FAQ о ситуациях в баре', 'fc52156d5ddb40369c79af91b9805fbf'],
+          ['📖', 'Глоссарий «барменских» терминов', '4130fefc571146fd845b09bf8b22962e'],
+          ['🔪', 'Глоссарий «поварских» терминов', '90dd945aa4ce4a38bd47b96f4cffa24b'],
+          ['🗂', 'Таблицы и ссылки (табель, чек-листы)', '68c9daba772e41c6a742a3f43752f5b8'],
+          ['🧊', 'Сроки и правила хранения продуктов', 'd3a6acf5894e489ca44026b55123a2f7'],
+          ['☎️', 'Записная книжка полезных контактов', '3d71121b99034d8e905c2a3df072f112']
+        ]
+      },
+      lab: {
+        title: 'Лаборатория',
+        items: [
+          ['🧪', 'Дистилляция, мацерация и ферментация', 'df1f0241dd664811ba032ad9fee15534'],
+          ['🍸', 'История и классификация смешанных напитков', '422e65151c8f47528d2ba1645184b0ac'],
+          ['🎥', 'Видео-лекция о смешанных напитках', 'https://www.youtube.com/watch?v=GzBWCLBA-8s'],
+          ['🌀', 'Центрифуга и ультрасоник (PDF в «Материалах интеграции»)', NOTION_ROOT],
+          ['🏛', 'Коктейльные бары', '8bac846d723a4b198d7231de3bb9e77a'],
+          ['📚', 'Книги файлами для скачивания', '5663245f43fb489a9dd88a1f90306efd']
+        ]
+      },
+      spirits: {
+        title: 'Спириты',
+        groups: [
+          ['🥃 Виски', [['История и классификация', 'c79f7a2ba51246f68c51391ec231b718'], ['Бренды', '535def789d964abe8206f547177f1760'], ['Смешанные напитки', '4b5c4aca455645f0b60e50dffc661fe8']]],
+          ['🌿 Джин', [['История и классификация', '4e452537cf7746ed8b1418d2fe41400e'], ['Бренды', '26a045061a25463fba144a23569b5280'], ['Смешанные напитки', '73fd1ab1bed74a7b9897766c86d7606f']]],
+          ['❄️ Водка', [['Что такое водка', '9095ebb70ab440fbbda24044c1ded6b7'], ['Бренды', 'bf31b2e3845d4e3ca8477bd3dc5f75e4'], ['Смешанные напитки', '593c25ffb3394de0a3cec53136c43ffc']]],
+          ['🏴‍☠️ Ром', [['Ром и не только', 'feb040669de249abbd3ed3edaf2286cc'], ['Бренды', '84f1b27b7634494ca7daba8195258094'], ['Смешанные напитки', 'b50182f418c7482992d9aa4e0a88a95f']]],
+          ['🌵 Агава (текила, мескаль)', [['История и классификация', '216f4a011411477b8227d4aa6ca2d845'], ['Бренды', '06e1d20b51674cdc8924413799a0ad22'], ['Смешанные напитки', '8a51472664da4be4a626e2b891e4f6b4']]],
+          ['🍇 Бренди', [['История и классификация', 'eb23480837c5413da5ba8909aac68bd4'], ['Бренды', 'e544a364a034491584b314b7ce3b257f'], ['Смешанные напитки', 'bdda9d390a804542a4af6ed082c7a86a']]],
+          ['🍷 Креплёные вина', [['Креплёные вина', '1646510842084e598084c3a5aa2d823d'], ['Бренды', 'a9877ceb86fc45efa3a821fbc533db8a'], ['Смешанные напитки', '00bf2d6f424e43a2b771f20a7093c078']]],
+          ['🌱 Вермуты, биттеры, ликёры', [['История и классификация', 'c1cc5fd8fab1456cb46b788d6f2a4dc3'], ['Бренды', 'f57346cdf86d4291825e58b895d20c41'], ['Смешанные напитки', '1902cd4f82594ebb896f66d28eb4f17c']]],
+          ['⭐ Анисовые', [['Анисовые и не только', 'b13c976f19af4897852b431e98ceabcf'], ['Бренды', '1c93ca83b6fb4f63a38fa7eb07fd415b'], ['Смешанные напитки', '6a285830c28744209a9db0dc662c019b']]],
+          ['📄 Прочее', [['Одностраничники брендов', 'adc85cee45354c289030bf6bdcd3413e'], ['Вино (презентация)', 'https://docs.google.com/presentation/d/1gQoY8kCuM4ap7XXRzOTOen-NOqezxHII/edit']]]
+        ]
+      },
+      ttk: {
+        title: 'ТТК и карты',
+        items: [
+          ['📋', 'Актуальные техкарты и памятки меню (раздел в «Материалах интеграции»)', NOTION_ROOT],
+          ['🍳', 'Всё для кухни ZERO', '02b3376033d94f81961137d0d3f7a026']
+        ]
+      }
+    };
+
+    function notionHref(idOrUrl) {
+      return /^https?:/.test(idOrUrl) ? idOrUrl : NOTION_BASE + idOrUrl;
+    }
+
+    function notionLinkHtml(icon, label, target) {
+      return `
+        <a href="${esc(notionHref(target))}" target="_blank" class="p-2.5 border-2 border-nbBorder rounded-xl flex items-center justify-between gap-2 bg-white hover:bg-yellow-50 shadow-brutal-sm brutal-btn text-black">
+          <div class="flex items-center gap-2 min-w-0">
+            <span>${icon}</span>
+            <span class="text-xs font-extrabold leading-tight">${esc(label)}</span>
           </div>
-          <span class="text-[10px] font-black bg-nbYellow border border-nbBorder px-1.5 py-0.5 rounded uppercase">Открыть</span>
-        </a>
-      `;
+          <span class="text-[10px] font-black bg-nbYellow border border-nbBorder px-1.5 py-0.5 rounded uppercase shrink-0">Открыть</span>
+        </a>`;
+    }
+
+    function openNotionCategory(cat) {
+      const section = NOTION_LINKS[cat];
+      if (!section) return;
+      document.getElementById('notion-category-title').innerText = 'Материалы: ' + section.title;
+      const container = document.getElementById('notion-links-items');
+
+      if (section.groups) {
+        container.innerHTML = section.groups.map(([groupTitle, links]) => `
+          <div class="border-2 border-nbBorder rounded-xl p-2.5 bg-yellow-50">
+            <div class="text-xs font-black uppercase mb-2">${esc(groupTitle)}</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${links.map(([label, target]) => `
+                <a href="${esc(notionHref(target))}" target="_blank" class="px-2 py-1 bg-white border-2 border-nbBorder rounded-lg text-[11px] font-black shadow-brutal-sm brutal-btn">${esc(label)}</a>
+              `).join('')}
+            </div>
+          </div>`).join('');
+      } else {
+        container.innerHTML = section.items.map(([icon, label, target]) => notionLinkHtml(icon, label, target)).join('');
+      }
     }
 
     function showToast(title, text) {
