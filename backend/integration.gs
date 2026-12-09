@@ -80,7 +80,7 @@ function generateMissingStudentRecords() {
     const existingSet = new Set();
     let maxRecNum = 0;
     for (let j = 1; j < progressData.length; j++) {
-      existingSet.add(String(progressData[j][P_COL.STUDENT - 1]).trim() + '___' + String(progressData[j][P_COL.TITLE - 1]).trim());
+      existingSet.add(String(progressData[j][P_COL.STUDENT - 1]).trim() + '___' + normTitle(progressData[j][P_COL.TITLE - 1]));
       const m = String(progressData[j][P_COL.ID - 1]).match(/(\d+)/);
       if (m) maxRecNum = Math.max(maxRecNum, Number(m[1]));
     }
@@ -93,7 +93,7 @@ function generateMissingStudentRecords() {
         const type = assessmentsData[k][3];
         if (!title) continue;
 
-        const key = studentName + '___' + title;
+        const key = studentName + '___' + normTitle(title);
         if (!existingSet.has(key)) {
           maxRecNum++;
           rowsToAdd.push(['REC-' + String(maxRecNum).padStart(3, '0'), studentName, weekId, title, type, 'Ожидает', 0, '', '', '']);
