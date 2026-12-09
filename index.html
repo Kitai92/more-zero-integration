@@ -538,6 +538,7 @@
     }
 
     let currentRole = 'trainee';
+    let traineeCurrentWeek = '';
     let currentMentorName = '';
     let activeStudentName = '';
     let currentRecords = [];
@@ -618,6 +619,7 @@
       document.getElementById('user-role-badge').innerText = 'Стажер';
 
       const s = data.student;
+      traineeCurrentWeek = s.current_week;
       document.getElementById('trainee-name-display').innerText = s.name;
       document.getElementById('trainee-week-tag').innerText = `Неделя ${s.current_week} из 10` + (s.bar ? ` · ${s.bar}` : '');
 
@@ -634,6 +636,33 @@
       }
     }
 
+
+    /** Группировка записей по неделям (сортировка по номеру недели, индексы сохраняются для кнопок). */
+    function groupByWeek(records) {
+      const map = new Map();
+      records.forEach((r, idx) => {
+        const w = Number(r.week_id);
+        const key = isNaN(w) ? 99 : w;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push({ r, idx });
+      });
+      return [...map.entries()].sort((a, b) => a[0] - b[0]);
+    }
+    function weekHeader(week, items, currentWeek) {
+      const passed = items.filter(x => x.r.status === 'Сдано').length;
+      const debts = items.filter(x => x.r.status === 'Хвост' || x.r.status === 'Не сдано').length;
+      const done = passed === items.length;
+      const isCurrent = currentWeek !== undefined && currentWeek !== '' && Number(currentWeek) === week;
+      const label = week === 99 ? 'Без недели' : `Неделя ${week}`;
+      const bg = done ? 'bg-nbGreen' : isCurrent ? 'bg-nbYellow' : 'bg-white';
+      return `
+        <div class="flex items-center gap-2 pt-3 first:pt-0">
+          <span class="${bg} border-2 border-nbBorder rounded-lg px-2 py-0.5 text-[11px] font-black uppercase shadow-brutal-sm whitespace-nowrap">${label}${isCurrent ? ' · сейчас' : ''}</span>
+          <div class="flex-1 border-t-2 border-dashed border-nbBorder/40"></div>
+          <span class="text-[10px] font-black text-gray-500 whitespace-nowrap">${passed}/${items.length}${debts ? ` · <span class="text-red-600">${debts} хв.</span>` : ''}${done ? ' ✓' : ''}</span>
+        </div>`;
+    }
+
     function renderTraineeData(passedCount, debtsCount, records) {
       const total = records.length || 1;
       const percent = Math.round((passedCount / total) * 100);
@@ -643,16 +672,16 @@
       document.getElementById('debts-count-badge').innerText = `${debtsCount} долгов`;
 
       const container = document.getElementById('trainee-records-list');
-      container.innerHTML = records.map(r => `
+      container.innerHTML = groupByWeek(records).map(([week, items]) => weekHeader(week, items, traineeCurrentWeek) + items.map(({ r }) => `
           <div class="p-2.5 border-2 border-nbBorder rounded-xl ${rowBgFor(r.status)} flex items-center justify-between gap-2">
             <div>
-              <span class="text-[10px] font-black text-gray-500 uppercase block">Неделя ${esc(r.week_id)} • ${esc(r.type)}</span>
+              <span class="text-[10px] font-black text-gray-500 uppercase block">${esc(r.type)}</span>
               <h5 class="text-xs font-black leading-tight">${esc(r.title)}</h5>
               ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${esc(r.timestamp)}</span>` : ''}
             </div>
             <div>${statusBadge(r.status)}</div>
           </div>
-        `).join('');
+        `).join('')).join('');
 
       const debts = records.filter(r => r.status === 'Хвост' || r.status === 'Не сдано');
       const debtsContainer = document.getElementById('debts-list-container');
@@ -1058,7 +1087,8 @@
       const passed = records.filter(r => r.status === 'Сдано').length;
       document.getElementById('mentor-sheet-count').innerText = `Сдано ${passed} из ${records.length}`;
       const container = document.getElementById('mentor-sheet-rows');
-      container.innerHTML = records.map((r, idx) => {
+      const curWeek = (studentsDashboardList.find(x => x.name === activeStudentName) || {}).current_week;
+      container.innerHTML = groupByWeek(records).map(([week, items]) => weekHeader(week, items, curWeek) + items.map(({ r, idx }) => {
         const canIssue = r.mode !== 'offline' && (r.status === 'Ожидает' || r.status === 'Хвост' || !r.status);
         const actions = [];
         if (canIssue) actions.push(`<button type="button" onclick="issueRecord(${idx})" class="px-2 py-1 bg-nbGreen border-2 border-nbBorder rounded-lg text-[10px] font-black shadow-brutal-sm brutal-btn">📝 Выдать</button>`);
@@ -1071,7 +1101,7 @@
           <div class="p-2.5 border-2 border-nbBorder rounded-xl ${rowBgFor(r.status)} space-y-1.5">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <span class="text-[10px] font-black text-gray-500 block uppercase">Н${esc(r.week_id)} • ${modeLabel}</span>
+                <span class="text-[10px] font-black text-gray-500 block uppercase">${modeLabel}</span>
                 <h5 class="text-xs font-extrabold leading-tight">${esc(r.title)}</h5>
                 ${r.timestamp ? `<span class="text-[9px] text-gray-400 block">${esc(r.timestamp)} • ${esc(r.evaluator)}</span>` : ''}
                 ${r.feedback ? `<span class="text-[10px] text-gray-600 font-bold block">💬 ${esc(r.feedback)}</span>` : ''}
@@ -1081,7 +1111,7 @@
             <div class="flex flex-wrap gap-1.5 justify-end">${actions.join('')}</div>
           </div>
         `;
-      }).join('');
+      }).join('')).join('');
     }
 
     async function issueRecord(idx) {
