@@ -102,6 +102,33 @@
       display: inline-block; margin-top: 12px; padding: 6px 12px; background: #12151b;
       border: 1px solid var(--border); border-radius: 8px; font-family: monospace; font-size: 13px; color: var(--text);
     }
+
+    .controls-one { margin-bottom: 12px; }
+    .warn-box {
+      background: #2a1215; border: 1px solid #7f1d1d; color: #fecaca; border-radius: 10px;
+      padding: 10px 12px; font-size: 12.5px; line-height: 1.45; margin-bottom: 12px;
+    }
+    .roster { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .roster-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 14px; }
+    .roster-head b { font-size: 17px; }
+    .roster-progress { height: 6px; background: #12151b; border-radius: 99px; overflow: hidden; margin-bottom: 10px; }
+    .roster-progress div { height: 100%; background: var(--c-1); border-radius: 99px; transition: width .2s; }
+    .roster-group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 6px; font-weight: 700; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 99px;
+      border: 1px solid var(--border); background: #12151b; color: var(--text);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .chip .mark { font-size: 12px; }
+    .chip .pct { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+    .chip.done { border-color: #166534; background: #0f2418; }
+    .chip.done .pct { color: #86efac; }
+    .chip.partial { border-color: #9a3412; background: #26160d; }
+    .chip.partial .pct { color: #fdba74; }
+    .chip.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .current-emp { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .current-emp b { color: var(--text); }
   </style>
 </head>
 <body>
@@ -125,10 +152,15 @@
       <button class="bar-btn" data-bar="Zero" onclick="selectBar('Zero')">ZERO</button>
     </div>
 
-    <div class="controls">
+    <div class="controls-one">
       <select id="sheetSelect" onchange="onSheetChange()"></select>
-      <select id="empSelect" onchange="onEmpChange()"></select>
     </div>
+
+    <div id="sheetWarn" class="warn-box" style="display:none;"></div>
+
+    <div class="roster" id="roster"></div>
+
+    <div class="current-emp" id="currentEmp"></div>
 
     <details class="scale-legend">
       <summary>Шкала оценки (0 — 1)</summary>
@@ -290,34 +322,94 @@
     onSheetChange();
   }
 
+  let currentEmpIdx = -1;
+
+  function currentSheet() {
+    return (db[currentBar] || [])[document.getElementById('sheetSelect').value];
+  }
+
   function onSheetChange() {
-    const sheetIdx = document.getElementById('sheetSelect').value;
-    const sheet = (db[currentBar] || [])[sheetIdx];
-    const empSelect = document.getElementById('empSelect');
+    const sheet = currentSheet();
+    const warn = document.getElementById('sheetWarn');
+
+    if (sheet && sheet.missing && sheet.missing.length) {
+      warn.style.display = 'block';
+      warn.innerHTML = `⚠️ На листе «${esc(sheet.sheetName)}» нет колонок: <b>${sheet.missing.map(esc).join(', ')}</b>. ` +
+        'Сохранять оценки в этот лист нельзя, пока колонку не вернут в таблицу.';
+    } else {
+      warn.style.display = 'none';
+    }
 
     if (!sheet || !sheet.staff.length) {
-      empSelect.innerHTML = '<option>Нет сотрудников</option>';
+      document.getElementById('roster').innerHTML = '<div class="current-emp">На листе нет сотрудников</div>';
+      currentEmpIdx = -1;
+      onEmpChange();
       return;
     }
 
-    empSelect.innerHTML = sheet.staff.map((emp, i) => {
-      const mark = emp.total !== null ? `✅ ${emp.total}%` : '⏳';
-      return `<option value="${i}">${esc(emp.name)} (${mark})</option>`;
-    }).join('');
+    // По умолчанию выбираем первого, кто ещё не сдал
+    const firstPending = sheet.staff.findIndex(e => e.status !== 'done');
+    currentEmpIdx = firstPending >= 0 ? firstPending : 0;
+    renderRoster();
+    onEmpChange();
+  }
 
+  function statusOf(emp) {
+    if (emp.status) return emp.status;
+    return emp.total !== null && emp.total !== undefined ? 'done' : 'none'; // совместимость
+  }
+
+  function chipHtml(emp, i) {
+    const st = statusOf(emp);
+    const sel = i === currentEmpIdx ? ' selected' : '';
+    let mark = '⏳', pct = '';
+    if (st === 'done') { mark = '✅'; pct = emp.total !== null ? `${emp.total}%` : ''; }
+    if (st === 'partial') { mark = '◐'; pct = `${emp.filled || 0}/8`; }
+    return `<button class="chip ${st}${sel}" onclick="pickEmp(${i})">` +
+      `<span class="mark">${mark}</span>${esc(emp.name)}${pct ? `<span class="pct">${pct}</span>` : ''}</button>`;
+  }
+
+  function renderRoster() {
+    const sheet = currentSheet();
+    if (!sheet) return;
+    const items = sheet.staff.map((e, i) => ({ e, i }));
+    const pending = items.filter(x => statusOf(x.e) !== 'done');
+    const done = items.filter(x => statusOf(x.e) === 'done');
+    const pct = Math.round(done.length / items.length * 100);
+
+    document.getElementById('roster').innerHTML = `
+      <div class="roster-head"><span>Сдали <b>${done.length}</b> из ${items.length}</span><span class="pct">${pct}%</span></div>
+      <div class="roster-progress"><div style="width:${pct}%"></div></div>
+      ${pending.length ? `<div class="roster-group">Ещё не сдали · ${pending.length}</div>
+        <div class="chips">${pending.map(x => chipHtml(x.e, x.i)).join('')}</div>` : '<div class="roster-group">🎉 Сдали все</div>'}
+      ${done.length ? `<div class="roster-group">Сдали · ${done.length}</div>
+        <div class="chips">${done.map(x => chipHtml(x.e, x.i)).join('')}</div>` : ''}
+    `;
+  }
+
+  function pickEmp(i) {
+    currentEmpIdx = i;
+    if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    renderRoster();
     onEmpChange();
   }
 
   function onEmpChange() {
-    const sheetIdx = document.getElementById('sheetSelect').value;
-    const empIdx = document.getElementById('empSelect').value;
-    const emp = db[currentBar][sheetIdx].staff[empIdx];
+    const sheet = currentSheet();
+    const emp = sheet && currentEmpIdx >= 0 ? sheet.staff[currentEmpIdx] : null;
+    const label = document.getElementById('currentEmp');
 
-    if (emp && emp.scores) {
-      currentScores = [...emp.scores];
+    if (emp) {
+      const st = statusOf(emp);
+      const info = st === 'done'
+        ? `уже сдал${emp.date ? ' ' + esc(emp.date) : ''}${emp.total !== null ? ' — ' + emp.total + '%' : ''}. Сохранение перезапишет результат.`
+        : st === 'partial' ? 'оценки заполнены частично.' : 'ещё не сдавал.';
+      label.innerHTML = `Оцениваешь: <b>${esc(emp.name)}</b> — ${info}`;
     } else {
-      currentScores = new Array(8).fill(null);
+      label.innerHTML = '';
     }
+
+    currentScores = emp && emp.scores ? [...emp.scores] : new Array(8).fill(null);
     document.getElementById('commentInput').value = '';
     updateScoreButtons();
   }
@@ -346,15 +438,15 @@
       const sum = filled.reduce((a, b) => a + b, 0);
       const pct = ((sum / 8) * 100).toFixed(1);
       totalEl.textContent = `${pct}% (${filled.length}/8)`;
-      submitBtn.disabled = filled.length < 8;
+      const sheet = currentSheet();
+      submitBtn.disabled = filled.length < 8 || currentEmpIdx < 0 || !!(sheet && sheet.missing && sheet.missing.length);
     }
   }
 
   async function submitTest() {
-    const sheetIdx = document.getElementById('sheetSelect').value;
-    const empIdx = document.getElementById('empSelect').value;
-    const sheet = db[currentBar][sheetIdx];
-    const emp = sheet.staff[empIdx];
+    const sheet = currentSheet();
+    const emp = sheet && sheet.staff[currentEmpIdx];
+    if (!emp) return;
     const comment = document.getElementById('commentInput').value;
 
     const btn = document.getElementById('submitBtn');
@@ -370,10 +462,13 @@
       });
       if (!json.ok) throw new Error(json.error);
 
+      const now = new Date();
       emp.scores = [...currentScores];
       emp.total = Number(json.totalPct);
-      onSheetChange();
-      document.getElementById('empSelect').value = empIdx;
+      emp.status = 'done';
+      emp.filled = 8;
+      emp.date = String(now.getDate()).padStart(2, '0') + '.' + String(now.getMonth() + 1).padStart(2, '0');
+      renderRoster();
       onEmpChange();
 
       const reportNote = json.reportSent === false ? '\n⚠️ Отчёт в Telegram не отправился — проверь BOT_TOKEN.' : '';
