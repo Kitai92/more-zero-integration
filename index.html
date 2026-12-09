@@ -1095,7 +1095,7 @@
         if (r.status === 'На проверке' && r.attempt_id) actions.push(`<button type="button" onclick="openReview('${esc(r.attempt_id)}')" class="px-2 py-1 bg-nbYellow border-2 border-nbBorder rounded-lg text-[10px] font-black shadow-brutal-sm brutal-btn">🔎 Проверить</button>`);
         if (r.status === 'Выдано' && r.attempt_id) actions.push(`<button type="button" onclick="cancelRecord(${idx})" class="px-2 py-1 bg-white border-2 border-nbBorder rounded-lg text-[10px] font-black shadow-brutal-sm brutal-btn">✕ Отозвать</button>`);
         actions.push(`<button type="button" onclick="openAssessmentEditModal(${idx})" class="px-2 py-1 bg-white border-2 border-nbBorder rounded-lg text-[10px] font-black shadow-brutal-sm brutal-btn">Изм.</button>`);
-        const modeLabel = r.mode === 'app' ? '📱 тест в апке' : r.mode === 'form' ? '📄 Google Форма' : '🤝 очно';
+        const modeLabel = r.mode === 'app' ? '📱 тест в приложении' : r.mode === 'form' ? '📄 Google Форма' : '🤝 очно';
 
         return `
           <div class="p-2.5 border-2 border-nbBorder rounded-xl ${rowBgFor(r.status)} space-y-1.5">
@@ -1121,7 +1121,7 @@
       if (!ok) return;
       try {
         const res = await api('quiz_issue', { student_name: activeStudentName, record_id: r.record_id });
-        showToast('Выдано!', res.notified === false ? 'Бот не смог написать стажёру — пусть откроет апку сам' : 'Стажёр получил сообщение от бота');
+        showToast('Выдано!', res.notified === false ? 'Бот не смог написать стажёру — пусть сам откроет приложение' : 'Стажёр получил сообщение от бота');
         await loadStudentLiveRecords(activeStudentName);
       } catch (err) {
         showToast('Не выдано', err.message);
