@@ -627,16 +627,22 @@ function removeKeepWarm() {
 
 // ==================== УСПЕВАЕМОСТЬ: СВОДКА ПО ДАТАМ ====================
 // Лист «Успеваемость» собирается из Progress_and_Debts: строка на стажёра, колонка на норматив, в ячейке дата сдачи.
-// Обновляется каждые 5 минут (keepWarm), из меню «Бар Интеграция» и после ручной правки.
+// Обновляется каждые 5 минут (keepWarm, только если данные изменились), из меню «Бар Интеграция» и после ручной правки.
 // Ручная правка ячейки пишется обратно в ведомость: дата (15.08 или 15.08.2026) → «Сдано» с этой датой,
-// «хвост» → «Хвост», пустая ячейка → «Ожидает». Строка «план» под стажёром — даты недель от даты старта.
+// «хвост» → «Хвост», пустая ячейка → «Ожидает». Под стажёром строка «план недель» — даты недель от даты старта.
+// Оранжевый заголовок — веха повышения ЗП (колонка «Веха_ЗП» в Assessments), только цвет, без логики.
 
 const MATRIX_SHEET = 'Успеваемость';
-const MATRIX_FIRST_COL = 4;     // A — стажёр, B — бар, C — старт, дальше нормативы
-const MATRIX_HEAD = 3;          // 1 — недели, 2 — названия нормативов, 3 — легенда
-const MATRIX_COLORS = { done: '#D9F7CF', debt: '#FFD3DC', issued: '#D3F1FF', late: '#FFEFD6', na: '#EEEEEE', sep: '#121212', plan: '#FAF7EE', head: '#FFE853' };
+const MATRIX_FIRST_COL = 5;   // A — стажёр, B — ментор, C — бар, D — старт, дальше нормативы
+const MATRIX_TITLE_ROW = 5;   // 1 — заголовок, 2 — легенда, 4 — недели, 5 — нормативы
+const MATRIX_HEAD = 5;
+const MATRIX_PLAN_MARK = '↳ план недель';
+const MC = {
+  done: '#B7E1A1', debt: '#F4A7B5', issued: '#C9DAF8', late: '#FFF2CC', na: '#EFEFEF',
+  week: '#FFE853', title: '#A4C2F4', milestone: '#FF9900', sep: '#434343', plan: '#F7F7F7', white: '#FFFFFF'
+};
 
-/** Дата из ячейки ведомости: Date, «2026-08-01 …» или «13.07.2026». */
+/** Дата из ячейки: Date, «2026-08-01 …» или «13.07.2026». */
 function toDateValue(v) {
   if (!v) return null;
   if (v instanceof Date) return isNaN(v) ? null : v;
@@ -657,7 +663,8 @@ function matrixColumns(aData) {
     const title = String(aData[i][A_COL.TITLE - 1] || '').trim();
     if (!title) continue;
     const w = Number(aData[i][A_COL.WEEK - 1]) || 0;
-    (byWeek[w] = byWeek[w] || []).push({ title: title, bar: aData[i][A_COL.BAR - 1], week: w });
+    const milestone = /^(да|yes|1|true|веха)$/i.test(String(aData[i][10] || '').trim()); // K — Веха_ЗП
+    (byWeek[w] = byWeek[w] || []).push({ title: title, bar: aData[i][A_COL.BAR - 1], week: w, milestone: milestone });
   }
   const cols = [];
   Object.keys(byWeek).map(Number).sort((a, b) => a - b).forEach((w, k) => {
@@ -667,70 +674,87 @@ function matrixColumns(aData) {
   return cols;
 }
 
-/** Содержимое «Успеваемости» без обращения к листам (значения, заливки, цвета шрифта). */
+/** Содержимое «Успеваемости» без обращения к листам: значения, заливки, цвета и начертание. */
 function buildMatrixData(aData, sData, pData, today) {
   const cols = matrixColumns(aData);
   const width = MATRIX_FIRST_COL - 1 + cols.length;
+  const blank = fill => new Array(width).fill(fill);
 
   const prog = {};
   for (let j = 1; j < pData.length; j++) {
     prog[String(pData[j][P_COL.STUDENT - 1]).trim() + '___' + normTitle(pData[j][P_COL.TITLE - 1])] = pData[j];
   }
 
-  const WEEK_NAMES = ['Неделя 0 · первый день', 'Неделя 1', 'Неделя 2', 'Неделя 3', 'Неделя 4', 'Неделя 5', 'Неделя 6', 'Неделя 7', 'Неделя 8', 'Неделя 9', 'Неделя 10'];
-  const head1 = ['', '', ''], head2 = ['Стажёр', 'Бар', 'Старт'], head3 = ['Дата = сдано · хвост · выдано / проверка · оранжевая заливка = неделя прошла, норматив не сдан · строка «план» — даты недель от старта', '', ''];
-  cols.forEach(c => {
-    head1.push(c.sep ? '' : (c.first ? (WEEK_NAMES[c.week] || 'Неделя ' + c.week) : ''));
-    head2.push(c.sep ? '' : c.title);
-    head3.push('');
-  });
+  const values = [], bgs = [], fonts = [], kinds = [];
+  const push = (v, b, f, kind) => { values.push(v); bgs.push(b); fonts.push(f); kinds.push(kind); };
 
-  const values = [head1, head2, head3];
-  const bgs = [new Array(width).fill(MATRIX_COLORS.head), new Array(width).fill('#FFFFFF'), new Array(width).fill('#FFFFFF')];
-  const fontColors = [new Array(width).fill('#121212'), new Array(width).fill('#121212'), new Array(width).fill('#777777')];
-  cols.forEach((c, i) => { if (c.sep) { bgs[0][MATRIX_FIRST_COL - 1 + i] = bgs[1][MATRIX_FIRST_COL - 1 + i] = bgs[2][MATRIX_FIRST_COL - 1 + i] = MATRIX_COLORS.sep; } });
+  // 1 — заголовок, 2 — легенда, 3 — отступ
+  const r1 = blank(''); r1[0] = 'УСПЕВАЕМОСТЬ ИНТЕГРАЦИИ НОВИЧКОВ';
+  push(r1, blank(MC.white), blank('#121212'), 'title');
+  const legend = [
+    ['15.08 — сдано, дата сдачи', MC.done], ['хвост', MC.debt], ['выдано / на проверке', MC.issued],
+    ['неделя по плану прошла, не сдано', MC.late], ['— не для бара стажёра', MC.na], ['веха: повышение ЗП', MC.milestone]
+  ];
+  const r2 = blank(''), b2 = blank(MC.white);
+  r2[0] = 'Как читать:';
+  legend.forEach((l, i) => { const c = MATRIX_FIRST_COL - 1 + i * 2; if (c + 1 < width) { r2[c] = l[0]; b2[c] = b2[c + 1] = l[1]; } });
+  push(r2, b2, blank('#121212'), 'legend');
+  push(blank(''), blank(MC.white), blank('#121212'), 'gap');
+
+  // 4 — недели, 5 — нормативы
+  const WEEK_NAMES = ['НЕДЕЛЯ 0 · ПЕРВЫЙ ДЕНЬ', 'НЕДЕЛЯ 1', 'НЕДЕЛЯ 2', 'НЕДЕЛЯ 3', 'НЕДЕЛЯ 4', 'НЕДЕЛЯ 5', 'НЕДЕЛЯ 6', 'НЕДЕЛЯ 7', 'НЕДЕЛЯ 8', 'НЕДЕЛЯ 9', 'НЕДЕЛЯ 10 · ХВОСТЫ'];
+  const r4 = blank(''), b4 = blank(MC.week), r5 = ['Стажёр', 'Ментор', 'Бар', 'Старт'], b5 = blank(MC.title);
+  for (let i = 0; i < MATRIX_FIRST_COL - 1; i++) b4[i] = MC.white;
+  cols.forEach((c, i) => {
+    const k = MATRIX_FIRST_COL - 1 + i;
+    if (c.sep) { b4[k] = b5[k] = MC.sep; r5.push(''); return; }
+    if (c.first) r4[k] = WEEK_NAMES[c.week] || 'НЕДЕЛЯ ' + c.week;
+    r5.push(c.title);
+    if (c.milestone) b5[k] = MC.milestone;
+  });
+  push(r4, b4, blank('#121212'), 'weeks');
+  push(r5, b5, blank('#121212'), 'titles');
 
   for (let i = 1; i < sData.length; i++) {
     const name = String(sData[i][S_COL.NAME - 1] || '').trim();
     if (!name) continue;
     const bar = String(sData[i][S_COL.BAR - 1] || '').trim();
     const start = toDateValue(sData[i][S_COL.START - 1]);
-    const row = [name, bar, start ? Utilities.formatDate(start, TZ, 'dd.MM.yyyy') : ''];
-    const plan = ['план', '', ''];
-    const rowBg = ['#FFFFFF', '#FFFFFF', '#FFFFFF'];
-    const planBg = [MATRIX_COLORS.plan, MATRIX_COLORS.plan, MATRIX_COLORS.plan];
-    cols.forEach(c => {
-      if (c.sep) { row.push(''); plan.push(''); rowBg.push(MATRIX_COLORS.sep); planBg.push(MATRIX_COLORS.sep); return; }
-      // План недели: неделя 0 — день старта, неделя N — 7 дней начиная со старт + 7·(N−1)
+    const row = [name, String(sData[i][S_COL.MENTOR - 1] || '').trim(), bar, start ? Utilities.formatDate(start, TZ, 'dd.MM.yy') : 'нет даты'];
+    const plan = [MATRIX_PLAN_MARK, '', '', ''];
+    const rowBg = blank(MC.white), planBg = blank(MC.plan);
+    const rowFont = blank('#121212'), planFont = blank('#888888');
+    if (!start) rowFont[3] = '#CC0000';
+    cols.forEach((c, ci) => {
+      const k = MATRIX_FIRST_COL - 1 + ci;
+      if (c.sep) { row.push(''); plan.push(''); rowBg[k] = planBg[k] = MC.sep; return; }
+      // План: неделя 0 — день старта, неделя N — 7 дней начиная со старт + 7·(N−1)
       let weekEnd = null;
       if (start) {
         const from = new Date(start.getTime() + Math.max(c.week - 1, 0) * 7 * 864e5);
         weekEnd = c.week === 0 ? from : new Date(from.getTime() + 6 * 864e5);
-        plan.push(c.first ? (c.week === 0 ? ddmm(from) : ddmm(from) + '–' + ddmm(weekEnd)) : '');
+        plan.push(c.first ? (c.week === 0 ? ddmm(from) : ddmm(from) + ' – ' + ddmm(weekEnd)) : '');
       } else {
         plan.push('');
       }
-      planBg.push(MATRIX_COLORS.plan);
-
       const p = prog[name + '___' + normTitle(c.title)];
-      if (!p || !barMatches(bar, c.bar)) { row.push('—'); rowBg.push(MATRIX_COLORS.na); return; }
+      if (!p || !barMatches(bar, c.bar)) { row.push('—'); rowBg[k] = MC.na; rowFont[k] = '#999999'; return; }
       const st = String(p[P_COL.STATUS - 1] || 'Ожидает');
       if (st === 'Сдано') {
-        row.push(ddmm(toDateValue(p[P_COL.TIMESTAMP - 1])) || '✓'); rowBg.push(MATRIX_COLORS.done);
+        row.push(ddmm(toDateValue(p[P_COL.TIMESTAMP - 1])) || '✓'); rowBg[k] = MC.done;
       } else if (st === 'Хвост' || st === 'Не сдано') {
-        row.push('хвост'); rowBg.push(MATRIX_COLORS.debt);
+        row.push('хвост'); rowBg[k] = MC.debt;
       } else if (st === 'Выдано' || st === 'На проверке') {
-        row.push(st === 'Выдано' ? 'выдано' : 'проверка'); rowBg.push(MATRIX_COLORS.issued);
+        row.push(st === 'Выдано' ? 'выдано' : 'проверка'); rowBg[k] = MC.issued;
       } else {
-        row.push(''); rowBg.push(weekEnd && weekEnd.getTime() + 864e5 < today.getTime() ? MATRIX_COLORS.late : '#FFFFFF');
+        row.push('');
+        if (weekEnd && weekEnd.getTime() + 864e5 < today.getTime()) rowBg[k] = MC.late;
       }
     });
-    values.push(row, plan);
-    bgs.push(rowBg, planBg);
-    fontColors.push(new Array(width).fill('#121212'), new Array(width).fill('#888888'));
+    push(row, rowBg, rowFont, 'student');
+    push(plan, planBg, planFont, 'plan');
   }
-
-  return { cols, width, values, bgs, fontColors };
+  return { cols, width, values, bgs, fonts, kinds };
 }
 
 function rebuildMatrixNow() { rebuildMatrix(true); }
@@ -745,35 +769,65 @@ function rebuildMatrix(force) {
     ss.getSheetByName(SHEETS.STUDENTS).getDataRange().getValues(),
     ss.getSheetByName(SHEETS.PROGRESS).getDataRange().getValues(),
     new Date());
-  const cols = m.cols, width = m.width, values = m.values, bgs = m.bgs, fontColors = m.fontColors;
+  const cols = m.cols, width = m.width, values = m.values, n = values.length;
 
-  const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify([values, bgs])));
+  const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify([values, m.bgs])));
   const props = PropertiesService.getScriptProperties();
   if (force !== true && sh.getLastRow() > 0 && props.getProperty('MATRIX_HASH') === hash) return;
   props.setProperty('MATRIX_HASH', hash);
 
+  values[0][MATRIX_FIRST_COL - 1] = 'обновлено ' + Utilities.formatDate(new Date(), TZ, 'dd.MM HH:mm') + ' · правка ячейки: дата (15.08), «хвост» или пусто — уходит в ведомость';
+
   // Полная перерисовка листа
   if (sh.getMaxColumns() < width) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
+  if (sh.getMaxRows() < n + 5) sh.insertRowsAfter(sh.getMaxRows(), n + 5 - sh.getMaxRows());
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
   sh.clear();
-  const rng = sh.getRange(1, 1, values.length, width);
-  rng.setNumberFormat('@').setValues(values).setBackgrounds(bgs).setFontColors(fontColors)
-     .setFontFamily('Inter').setFontSize(10).setVerticalAlignment('middle').setHorizontalAlignment('center')
-     .setBorder(true, true, true, true, true, true, '#CCCCCC', SpreadsheetApp.BorderStyle.SOLID);
-  sh.getRange(1, 1, 2, width).setFontWeight('bold');
-  sh.getRange(2, 1, 1, width).setWrap(true).setFontSize(9);
-  sh.getRange(3, 1, 1, width).setFontSize(8).setFontStyle('italic');
-  sh.getRange(3, 1, 1, Math.min(width, 12)).merge().setHorizontalAlignment('left');
-  sh.getRange(4, 1, Math.max(values.length - 3, 1), 1).setHorizontalAlignment('left').setFontWeight('bold');
-  for (let r = 5; r <= values.length; r += 2) sh.getRange(r, 1, 1, width).setFontSize(8).setFontStyle('italic').setFontWeight('normal');
+  sh.setHiddenGridlines(true);
+
+  const all = sh.getRange(1, 1, n, width);
+  all.setNumberFormat('@').setValues(values).setBackgrounds(m.bgs).setFontColors(m.fonts)
+     .setFontFamily('Inter').setFontSize(10).setVerticalAlignment('middle').setHorizontalAlignment('center').setWrap(false);
+
+  // Заголовок и легенда
+  sh.getRange(1, 1, 1, MATRIX_FIRST_COL - 1).merge().setFontSize(14).setFontWeight('bold').setHorizontalAlignment('left');
+  sh.getRange(1, MATRIX_FIRST_COL, 1, Math.min(14, width - MATRIX_FIRST_COL + 1)).merge().setFontSize(9).setFontColor('#777777').setHorizontalAlignment('left');
+  sh.getRange(2, 1, 1, MATRIX_FIRST_COL - 1).merge().setFontWeight('bold').setHorizontalAlignment('right');
+  for (let i = 0; i < 6; i++) {
+    const c = MATRIX_FIRST_COL + i * 2;
+    if (c + 1 <= width) sh.getRange(2, c, 1, 2).merge().setFontSize(9).setFontWeight('bold')
+      .setBorder(true, true, true, true, null, null, '#121212', SpreadsheetApp.BorderStyle.SOLID);
+  }
+  sh.setRowHeight(1, 34); sh.setRowHeight(2, 26); sh.setRowHeight(3, 10);
+
+  // Недели и нормативы
+  sh.getRange(4, 1, 2, width).setFontWeight('bold');
+  sh.getRange(4, MATRIX_FIRST_COL, 1, width - MATRIX_FIRST_COL + 1).setFontSize(10);
   cols.forEach((c, i) => {
-    if (!c.sep && c.first && c.span > 1) sh.getRange(1, MATRIX_FIRST_COL + i, 1, c.span).merge();
+    if (!c.sep && c.first && c.span > 1) sh.getRange(4, MATRIX_FIRST_COL + i, 1, c.span).merge();
   });
-  sh.setFrozenRows(2);
+  sh.getRange(5, 1, 1, width).setWrap(true).setFontSize(9);
+  sh.getRange(5, 1, 1, MATRIX_FIRST_COL - 1).setHorizontalAlignment('left');
+  sh.getRange(4, 1, 2, width).setBorder(true, true, true, true, true, true, '#121212', SpreadsheetApp.BorderStyle.SOLID);
+  sh.setRowHeight(4, 26); sh.setRowHeight(5, 78);
+
+  // Стажёры: строка с датами + строка плана, блоки разделены жирной линией
+  for (let r = MATRIX_HEAD + 1; r <= n; r += 2) {
+    const block = sh.getRange(r, 1, 2, width);
+    block.setBorder(true, true, true, true, true, true, '#D0D0D0', SpreadsheetApp.BorderStyle.SOLID);
+    block.setBorder(null, null, true, null, null, null, '#121212', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+    sh.getRange(r, 1, 1, 1).setFontWeight('bold').setFontSize(11).setHorizontalAlignment('left');
+    sh.getRange(r, 2, 1, 3).setFontSize(9);
+    sh.getRange(r, MATRIX_FIRST_COL, 1, width - MATRIX_FIRST_COL + 1).setFontWeight('bold');
+    sh.getRange(r + 1, 1, 1, width).setFontSize(8).setFontStyle('italic');
+    sh.getRange(r + 1, 1, 1, 1).setHorizontalAlignment('left');
+    sh.setRowHeight(r, 30); sh.setRowHeight(r + 1, 18);
+  }
+
+  sh.setFrozenRows(MATRIX_HEAD);
   sh.setFrozenColumns(1);
-  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 50); sh.setColumnWidth(3, 80);
-  cols.forEach((c, i) => sh.setColumnWidth(MATRIX_FIRST_COL + i, c.sep ? 6 : 92));
-  sh.setRowHeight(2, 64);
+  sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 120); sh.setColumnWidth(3, 50); sh.setColumnWidth(4, 70);
+  cols.forEach((c, i) => sh.setColumnWidth(MATRIX_FIRST_COL + i, c.sep ? 8 : 96));
 }
 
 /** Ручная правка ячейки в «Успеваемости» → запись в Progress_and_Debts. */
@@ -781,19 +835,21 @@ function matrixOnEdit(e) {
   const sh = e.range.getSheet();
   const ss = sh.getParent();
   const r0 = e.range.getRow(), c0 = e.range.getColumn();
+  if (r0 + e.range.getNumRows() - 1 <= MATRIX_HEAD) return;
   const vals = e.range.getDisplayValues();
-  const titles = sh.getRange(2, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  const titles = sh.getRange(MATRIX_TITLE_ROW, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
   const pSheet = ss.getSheetByName(SHEETS.PROGRESS);
   const pData = pSheet.getDataRange().getValues();
-  let changed = false;
+  let touched = false;
 
   for (let dr = 0; dr < vals.length; dr++) {
     const row = r0 + dr;
     if (row <= MATRIX_HEAD) continue;
     const student = String(sh.getRange(row, 1).getDisplayValue()).trim();
-    if (!student || student === 'план') continue;
+    if (!student || student === MATRIX_PLAN_MARK) { touched = true; continue; }
     for (let dc = 0; dc < vals[dr].length; dc++) {
       const col = c0 + dc;
+      touched = true;
       if (col < MATRIX_FIRST_COL) continue;
       const title = normTitle(titles[col - 1]);
       if (!title) continue;
@@ -803,31 +859,27 @@ function matrixOnEdit(e) {
         if (String(pData[j][P_COL.STUDENT - 1]).trim() === student && normTitle(pData[j][P_COL.TITLE - 1]) === title) { idx = j; break; }
       }
       if (idx < 0) continue;
-      const rowNum = idx + 1;
-      const cur = pData[idx];
-      if (raw === '' ) {
-        pSheet.getRange(rowNum, P_COL.STATUS, 1, 1).setValue('Ожидает');
+      const rowNum = idx + 1, cur = pData[idx];
+      if (raw === '') {
+        pSheet.getRange(rowNum, P_COL.STATUS).setValue('Ожидает');
         pSheet.getRange(rowNum, P_COL.TIMESTAMP, 1, 2).setValues([['', '']]);
-        changed = true;
       } else if (raw.indexOf('хвост') === 0) {
         pSheet.getRange(rowNum, P_COL.STATUS).setValue('Хвост');
         pSheet.getRange(rowNum, P_COL.TIMESTAMP, 1, 2).setValues([[nowStr(), 'вручную (Успеваемость)']]);
-        changed = true;
       } else {
         const m = raw.match(/^(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?$/);
-        if (!m) { changed = true; continue; } // непонятное значение — перерисовка вернёт прежнее
-        let year = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
+        if (!m) continue; // непонятное значение — перерисовка вернёт прежнее
+        const year = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
         let d = new Date(year, +m[2] - 1, +m[1]);
-        // «15.08» без года: если дата получилась больше чем на месяц в будущем — это прошлый год
+        // «15.08» без года: если дата больше чем на месяц в будущем — это прошлый год
         if (!m[3] && d.getTime() - Date.now() > 31 * 864e5) d = new Date(year - 1, +m[2] - 1, +m[1]);
         const attempts = Number(cur[P_COL.ATTEMPTS - 1]) || 0;
         pSheet.getRange(rowNum, P_COL.STATUS, 1, 4).setValues([['Сдано', Math.max(attempts, 1),
           Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), cur[P_COL.EVALUATOR - 1] || 'вручную (Успеваемость)']]);
-        changed = true;
       }
     }
   }
-  if (changed) rebuildMatrix(true);
+  if (touched) rebuildMatrix(true);
 }
 
 // ==================== ОПРОСНИКИ В ПРИЛОЖЕНИИ ====================
