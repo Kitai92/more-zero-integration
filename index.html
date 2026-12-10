@@ -572,13 +572,16 @@
     let trainerCorrectCount = 0;
     let trainerAnswerLocked = false;
 
-    window.onload = function() {
+    // Запросы стартуют сразу, как только разметка разобрана, не дожидаясь шрифтов и картинок (window.onload)
+    function bootApp() {
       if (tg) {
         tg.ready();
         tg.expand();
       }
       initAppAuth();
-    };
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootApp);
+    else bootApp();
 
     // ===== Кэш последнего входа: экран показывается сразу, свежие данные подтягиваются поверх =====
     const AUTH_CACHE_KEY = 'mz_auth_cache_v1';
