@@ -689,15 +689,17 @@ function buildMatrixData(aData, sData, pData, today) {
   const push = (v, b, f, kind) => { values.push(v); bgs.push(b); fonts.push(f); kinds.push(kind); };
 
   // 1 — заголовок, 2 — легенда, 3 — отступ
-  const r1 = blank(''); r1[0] = 'УСПЕВАЕМОСТЬ ИНТЕГРАЦИИ НОВИЧКОВ';
+  const r1 = blank(''); r1[0] = 'УСПЕВАЕМОСТЬ';
   push(r1, blank(MC.white), blank('#121212'), 'title');
   const legend = [
     ['15.08 — сдано, дата сдачи', MC.done], ['хвост', MC.debt], ['выдано / на проверке', MC.issued],
     ['неделя по плану прошла, не сдано', MC.late], ['— не для бара стажёра', MC.na], ['веха: повышение ЗП', MC.milestone]
   ];
   const r2 = blank(''), b2 = blank(MC.white);
-  r2[0] = 'Как читать:';
-  legend.forEach((l, i) => { const c = MATRIX_FIRST_COL - 1 + i * 2; if (c + 1 < width) { r2[c] = l[0]; b2[c] = b2[c + 1] = l[1]; } });
+  r2[0] = 'Как читать →';
+  const legendCols = [];
+  cols.forEach((c, i) => { if (!c.sep && legendCols.length < legend.length) legendCols.push(MATRIX_FIRST_COL - 1 + i); });
+  legend.forEach((l, i) => { const c = legendCols[i]; if (c !== undefined) { r2[c] = l[0]; b2[c] = l[1]; } });
   push(r2, b2, blank('#121212'), 'legend');
   push(blank(''), blank(MC.white), blank('#121212'), 'gap');
 
@@ -754,7 +756,7 @@ function buildMatrixData(aData, sData, pData, today) {
     push(row, rowBg, rowFont, 'student');
     push(plan, planBg, planFont, 'plan');
   }
-  return { cols, width, values, bgs, fonts, kinds };
+  return { cols, width, values, bgs, fonts, kinds, legendCols };
 }
 
 function rebuildMatrixNow() { rebuildMatrix(true); }
@@ -774,11 +776,16 @@ function rebuildMatrix(force) {
   const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify([values, m.bgs])));
   const props = PropertiesService.getScriptProperties();
   if (force !== true && sh.getLastRow() > 0 && props.getProperty('MATRIX_HASH') === hash) return;
-  props.setProperty('MATRIX_HASH', hash);
 
-  values[0][MATRIX_FIRST_COL - 1] = 'обновлено ' + Utilities.formatDate(new Date(), TZ, 'dd.MM HH:mm') + ' · правка ячейки: дата (15.08), «хвост» или пусто — уходит в ведомость; дату старта (колонка «Старт») тоже можно вписать здесь';
+  values[0][1] = 'обновлено ' + Utilities.formatDate(new Date(), TZ, 'dd.MM HH:mm') + ' · правка ячейки: дата (15.08), «хвост» или пусто — уходит в ведомость; дату старта (колонка «Старт») тоже можно вписать здесь';
 
-  // Полная перерисовка листа
+  // Одна перерисовка за раз (триггер раз в 5 минут и правка руками могут совпасть)
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+  // Полная перерисовка листа. Закрепление снимаем заранее: объединять ячейки через границу закрепления нельзя.
+  sh.setFrozenRows(0);
+  sh.setFrozenColumns(0);
   if (sh.getMaxColumns() < width) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
   if (sh.getMaxRows() < n + 5) sh.insertRowsAfter(sh.getMaxRows(), n + 5 - sh.getMaxRows());
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
@@ -789,16 +796,13 @@ function rebuildMatrix(force) {
   all.setNumberFormat('@').setValues(values).setBackgrounds(m.bgs).setFontColors(m.fonts)
      .setFontFamily('Inter').setFontSize(10).setVerticalAlignment('middle').setHorizontalAlignment('center').setWrap(false);
 
-  // Заголовок и легенда
-  sh.getRange(1, 1, 1, MATRIX_FIRST_COL - 1).merge().setFontSize(14).setFontWeight('bold').setHorizontalAlignment('left');
-  sh.getRange(1, MATRIX_FIRST_COL, 1, Math.min(14, width - MATRIX_FIRST_COL + 1)).merge().setFontSize(9).setFontColor('#777777').setHorizontalAlignment('left');
-  sh.getRange(2, 1, 1, MATRIX_FIRST_COL - 1).merge().setFontWeight('bold').setHorizontalAlignment('right');
-  for (let i = 0; i < 6; i++) {
-    const c = MATRIX_FIRST_COL + i * 2;
-    if (c + 1 <= width) sh.getRange(2, c, 1, 2).merge().setFontSize(9).setFontWeight('bold')
-      .setBorder(true, true, true, true, null, null, '#121212', SpreadsheetApp.BorderStyle.SOLID);
-  }
-  sh.setRowHeight(1, 34); sh.setRowHeight(2, 26); sh.setRowHeight(3, 10);
+  // Заголовок и легенда (без объединений через колонку A — она закреплена)
+  sh.getRange(1, 1).setFontSize(16).setFontWeight('bold').setHorizontalAlignment('left');
+  sh.getRange(1, 2, 1, Math.min(16, width - 1)).merge().setFontSize(9).setFontColor('#777777').setHorizontalAlignment('left');
+  sh.getRange(2, 1).setFontWeight('bold').setHorizontalAlignment('right');
+  m.legendCols.forEach(c => sh.getRange(2, c + 1).setFontSize(8).setFontWeight('bold').setWrap(true)
+    .setBorder(true, true, true, true, null, null, '#121212', SpreadsheetApp.BorderStyle.SOLID));
+  sh.setRowHeight(1, 34); sh.setRowHeight(2, 34); sh.setRowHeight(3, 10);
 
   // Недели и нормативы
   sh.getRange(4, 1, 2, width).setFontWeight('bold');
@@ -828,6 +832,10 @@ function rebuildMatrix(force) {
   sh.setFrozenColumns(1);
   sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 120); sh.setColumnWidth(3, 50); sh.setColumnWidth(4, 70);
   cols.forEach((c, i) => sh.setColumnWidth(MATRIX_FIRST_COL + i, c.sep ? 8 : 96));
+  props.setProperty('MATRIX_HASH', hash); // запоминаем только после успешной перерисовки
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Разбор даты, введённой руками: 15.08, 15.08.26 или 15.08.2026. «15.08» без года — ближайшая прошедшая. */
