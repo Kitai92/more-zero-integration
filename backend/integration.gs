@@ -53,6 +53,10 @@ function onEdit(e) {
   if (!e || !e.range) return;
   const sheet = e.range.getSheet();
   const col = e.range.getColumn();
+  // Правка списка тестов или вопросов вручную — сбрасываем кэш, чтобы приложение сразу видело изменения
+  if (sheet.getName() === SHEETS.ASSESSMENTS || sheet.getName() === SHEETS.QUESTIONS) {
+    clearAssessmentsCache();
+  }
   if (sheet.getName() === SHEETS.STUDENTS && (col === S_COL.NAME || col === S_COL.BAR) && e.value) {
     generateMissingStudentRecords();
   }
@@ -272,9 +276,15 @@ function requireKnown(me) {
 
 function handleAuth(ss, me) {
   if (me.role === 'mentor') {
+    // Сразу отдаём ведомость первого стажёра и список проверок — приложению не нужен второй запрос
+    const students = getFastMentorDashboard(ss);
+    const first = students.length ? students[0].name : '';
     return responseJSON({
       success: true, role: 'mentor', name: me.name, position: me.position, bars: me.bars,
-      initial_students: getFastMentorDashboard(ss)
+      initial_students: students,
+      initial_records_for: first,
+      initial_records: first ? getStudentRecords(ss, first) : [],
+      initial_pending: listActiveAttempts(ss)
     });
   }
 
@@ -573,8 +583,32 @@ function parsePassing(v) {
   return n > 1 ? n / 100 : n;
 }
 
+// Список тестов меняется редко, поэтому держим его в кэше скрипта 5 минут вместо чтения двух листов на каждый запрос.
+// Ручная правка листов Assessments / Quiz_Questions сбрасывает кэш сразу (onEdit); правки через API — максимум через 5 минут.
+const ASSESS_CACHE_KEY = 'assess_idx_v1';
+const ASSESS_CACHE_SECONDS = 300;
+
+function clearAssessmentsCache() {
+  try { CacheService.getScriptCache().remove(ASSESS_CACHE_KEY); } catch (err) {}
+}
+
 /** Нормативы: по ID и по названию + режим сдачи (app / form / offline). */
 function getAssessmentsIndex(ss) {
+  let cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    const hit = cache.get(ASSESS_CACHE_KEY);
+    if (hit) return JSON.parse(hit);
+  } catch (err) { cache = null; }
+  const idx = buildAssessmentsIndex(ss);
+  try {
+    const str = JSON.stringify(idx);
+    if (cache && str.length < 95000) cache.put(ASSESS_CACHE_KEY, str, ASSESS_CACHE_SECONDS);
+  } catch (err) {}
+  return idx;
+}
+
+function buildAssessmentsIndex(ss) {
   const sheet = ss.getSheetByName(SHEETS.ASSESSMENTS);
   const data = sheet.getDataRange().getValues();
   const qCount = {};
