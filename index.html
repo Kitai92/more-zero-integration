@@ -489,8 +489,8 @@
      */
     // ===== Замер скорости: долгое нажатие на значок роли (справа вверху) показывает время запросов =====
     const PERF_LOG = [];
-    function perfLog(name, t0, serverMs, ok) {
-      PERF_LOG.push({ name, ms: Math.round(performance.now() - t0), server: serverMs, ok, at: Math.round(t0) });
+    function perfLog(name, t0, serverMs, ok, steps) {
+      PERF_LOG.push({ name, ms: Math.round(performance.now() - t0), server: serverMs, ok, at: Math.round(t0), steps: steps || null });
       if (PERF_LOG.length > 30) PERF_LOG.shift();
     }
     function showPerfPanel() {
@@ -505,7 +505,9 @@
       const rows = PERF_LOG.map(r => {
         const net = r.server != null ? r.ms - r.server : null;
         return `<div style="border-top:1px dashed #ccc;padding:3px 0">${r.ok ? '' : '❌ '}<b>${esc(r.name)}</b>: ${r.ms} мс` +
-          (r.server != null ? ` <span style="color:#666">(скрипт ${r.server} · Google/сеть ${net})</span>` : '') + `<br><span style="color:#999">старт через ${r.at} мс после открытия</span></div>`;
+          (r.server != null ? ` <span style="color:#666">(скрипт ${r.server} · Google/сеть ${net})</span>` : '') +
+          (r.steps && r.steps.length ? `<div style="color:#555;padding-left:10px">${r.steps.map(s => `↳ ${esc(s[0])}: ${s[1]}`).join('<br>')}</div>` : '') +
+          `<span style="color:#999">старт через ${r.at} мс после открытия</span></div>`;
       }).join('');
       box.innerHTML = `<div style="font-weight:800;margin-bottom:4px">⏱ Скорость запросов</div>` +
         `<div>Страница готова: ${Math.round(PERF_PAGE_READY)} мс</div>` + (rows || '<div>Запросов ещё не было</div>') +
@@ -537,7 +539,7 @@
         });
         if (!res.ok) throw new Error('Сервер ответил ' + res.status);
         data = await res.json();
-        perfLog(action, t0, data && data.server_ms, true);
+        perfLog(action, t0, data && data.server_ms, true, data && data.server_steps);
       } catch (err) {
         perfLog(action, t0, null, false);
         throw err;

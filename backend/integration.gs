@@ -201,9 +201,8 @@ AuthError.prototype = Object.create(Error.prototype);
 function resolveIdentity(ss, user) {
   const tgId = String(user.id);
 
-  const mSheet = ss.getSheetByName(SHEETS.MENTORS);
-  if (mSheet) {
-    const mData = mSheet.getDataRange().getValues();
+  const mData = sheetValues(ss, SHEETS.MENTORS);
+  {
     for (let i = 1; i < mData.length; i++) {
       if (String(mData[i][0]).trim() === tgId) {
         const status = String(mData[i][4] || '').trim();
@@ -213,9 +212,8 @@ function resolveIdentity(ss, user) {
     }
   }
 
-  const sSheet = ss.getSheetByName(SHEETS.STUDENTS);
-  if (sSheet) {
-    const sData = sSheet.getDataRange().getValues();
+  {
+    const sData = sheetValues(ss, SHEETS.STUDENTS);
     for (let j = 1; j < sData.length; j++) {
       if (String(sData[j][S_COL.TG_ID - 1]).trim() === tgId) {
         return { role: 'trainee', tgId, name: String(sData[j][S_COL.NAME - 1]).trim(), row: j + 1, rowData: sData[j] };
@@ -234,17 +232,38 @@ function doGet() {
 
 // Момент начала обработки запроса: время работы скрипта уходит в ответ (server_ms) для замера скорости
 let REQ_T0 = 0;
+let REQ_STEPS = null;  // [название, мс] — разбивка времени запроса для панели замера
+let REQ_MEMO = null;   // кэш прочитанных листов в пределах одного запроса (только для действий без записи)
+const READ_ONLY_ACTIONS = ['auth', 'get_student_live', 'get_mentor_dashboard', 'pending_reviews'];
+
+/** Выполнить fn и записать, сколько она заняла. */
+function timed(name, fn) {
+  const t = Date.now();
+  try { return fn(); } finally { if (REQ_STEPS) REQ_STEPS.push([name, Date.now() - t]); }
+}
+
+/** Все значения листа; в запросах без записи лист читается один раз. */
+function sheetValues(ss, name) {
+  if (REQ_MEMO && REQ_MEMO[name]) return REQ_MEMO[name];
+  const sh = ss.getSheetByName(name);
+  const v = sh ? timed('лист ' + name, () => sh.getDataRange().getValues()) : [];
+  if (REQ_MEMO) REQ_MEMO[name] = v;
+  return v;
+}
 
 function doPost(e) {
   REQ_T0 = Date.now();
+  REQ_STEPS = [];
+  REQ_MEMO = null;
   try {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch (err) { return responseJSON({ success: false, error: 'Некорректный запрос' }); }
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const user = verifyInitData(body.initData);
-    const me = resolveIdentity(ss, user);
     const action = body.action;
+    if (READ_ONLY_ACTIONS.indexOf(action) !== -1) REQ_MEMO = {};
+    const ss = timed('открыть таблицу', () => SpreadsheetApp.getActiveSpreadsheet());
+    const user = timed('проверка подписи', () => verifyInitData(body.initData));
+    const me = resolveIdentity(ss, user);
 
     switch (action) {
       case 'auth': return handleAuth(ss, me);
@@ -467,8 +486,8 @@ function getFastMentorDashboard(ss) {
   const pSheet = ss.getSheetByName(SHEETS.PROGRESS);
   if (!sSheet || !pSheet) return [];
 
-  const sData = sSheet.getDataRange().getValues();
-  const pData = pSheet.getDataRange().getValues();
+  const sData = sheetValues(ss, SHEETS.STUDENTS);
+  const pData = sheetValues(ss, SHEETS.PROGRESS);
 
   const stats = {};
   for (let j = 1; j < pData.length; j++) {
@@ -498,10 +517,9 @@ function getFastMentorDashboard(ss) {
 }
 
 function getStudentRecords(ss, studentName) {
-  const pSheet = ss.getSheetByName(SHEETS.PROGRESS);
-  if (!pSheet) return [];
-  const pData = pSheet.getDataRange().getValues();
-  const assess = getAssessmentsIndex(ss);
+  const pData = sheetValues(ss, SHEETS.PROGRESS);
+  if (!pData.length) return [];
+  const assess = timed('список тестов', () => getAssessmentsIndex(ss));
   const active = activeAttemptsByRecord(ss);
   const records = [];
   for (let j = 1; j < pData.length; j++) {
@@ -570,7 +588,10 @@ function shuffle(arr) {
 }
 
 function responseJSON(data) {
-  if (REQ_T0 && data && typeof data === 'object' && !Array.isArray(data)) data.server_ms = Date.now() - REQ_T0;
+  if (REQ_T0 && data && typeof data === 'object' && !Array.isArray(data)) {
+    data.server_ms = Date.now() - REQ_T0;
+    if (REQ_STEPS) data.server_steps = REQ_STEPS;
+  }
   return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -680,10 +701,13 @@ function ensureSheet(ss, name, headers) {
 function attemptsSheet(ss) { return ensureSheet(ss, SHEETS.ATTEMPTS, AT_HEADERS); }
 
 function readAttempts(ss) {
+  if (REQ_MEMO && REQ_MEMO.__attempts) return REQ_MEMO.__attempts;
   const sh = attemptsSheet(ss);
-  if (sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, AT_HEADERS.length).getValues()
-    .map((r, i) => ({ row: i + 2, r: r }));
+  const res = sh.getLastRow() < 2 ? [] : timed('лист попыток', () =>
+    sh.getRange(2, 1, sh.getLastRow() - 1, AT_HEADERS.length).getValues()
+      .map((r, i) => ({ row: i + 2, r: r })));
+  if (REQ_MEMO) REQ_MEMO.__attempts = res;
+  return res;
 }
 
 function findAttempt(ss, attemptId) {
