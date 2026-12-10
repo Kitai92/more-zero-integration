@@ -130,14 +130,14 @@
 
         <div class="mt-3">
           <div class="flex justify-between text-xs font-bold mb-1">
-            <span>Прогресс аттестаций (34 темы)</span>
+            <span id="trainee-progress-title">Прогресс аттестаций</span>
             <span id="trainee-progress-label" class="font-black">...</span>
           </div>
           <div class="w-full h-4 bg-white border-2 border-nbBorder rounded-full overflow-hidden p-0.5">
             <div id="trainee-progress-fill" class="h-full bg-nbGreen rounded-full border-r-2 border-nbBorder" style="width: 0%;"></div>
           </div>
           <p class="text-[11px] font-bold text-gray-700 mt-1.5 flex justify-between">
-            <span>Шаг одной сдачи: +2.94%</span>
+            <span id="trainee-progress-step">Шаг одной сдачи: —</span>
             <span class="text-red-700 font-black" id="trainee-debts-inline">0 хвостов</span>
           </p>
         </div>
@@ -745,13 +745,23 @@
         </div>`;
     }
 
+    /** Русское склонение по числу: 1 норматив, 2 норматива, 5 нормативов. */
+    function plural(n, one, few, many) {
+      const m10 = n % 10, m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return one;
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+      return many;
+    }
+
     function renderTraineeData(passedCount, debtsCount, records) {
       const total = records.length || 1;
       const percent = Math.round((passedCount / total) * 100);
       document.getElementById('trainee-progress-label').innerText = `${passedCount} из ${records.length} (${percent}%)`;
       document.getElementById('trainee-progress-fill').style.width = percent + '%';
-      document.getElementById('trainee-debts-inline').innerText = `${debtsCount} хвостов`;
-      document.getElementById('debts-count-badge').innerText = `${debtsCount} долгов`;
+      document.getElementById('trainee-progress-title').innerText = `Прогресс аттестаций (${records.length} ${plural(records.length, 'норматив', 'норматива', 'нормативов')})`;
+      document.getElementById('trainee-progress-step').innerText = records.length ? `Шаг одной сдачи: +${(100 / records.length).toFixed(1).replace('.', ',')}%` : '';
+      document.getElementById('trainee-debts-inline').innerText = `${debtsCount} ${plural(debtsCount, 'хвост', 'хвоста', 'хвостов')}`;
+      document.getElementById('debts-count-badge').innerText = `${debtsCount} ${plural(debtsCount, 'долг', 'долга', 'долгов')}`;
 
       const container = document.getElementById('trainee-records-list');
       container.innerHTML = groupByWeek(records).map(([week, items]) => weekHeader(week, items, traineeCurrentWeek) + items.map(({ r }) => `
