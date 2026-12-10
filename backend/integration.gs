@@ -776,7 +776,7 @@ function rebuildMatrix(force) {
   if (force !== true && sh.getLastRow() > 0 && props.getProperty('MATRIX_HASH') === hash) return;
   props.setProperty('MATRIX_HASH', hash);
 
-  values[0][MATRIX_FIRST_COL - 1] = 'обновлено ' + Utilities.formatDate(new Date(), TZ, 'dd.MM HH:mm') + ' · правка ячейки: дата (15.08), «хвост» или пусто — уходит в ведомость';
+  values[0][MATRIX_FIRST_COL - 1] = 'обновлено ' + Utilities.formatDate(new Date(), TZ, 'dd.MM HH:mm') + ' · правка ячейки: дата (15.08), «хвост» или пусто — уходит в ведомость; дату старта (колонка «Старт») тоже можно вписать здесь';
 
   // Полная перерисовка листа
   if (sh.getMaxColumns() < width) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
@@ -830,6 +830,30 @@ function rebuildMatrix(force) {
   cols.forEach((c, i) => sh.setColumnWidth(MATRIX_FIRST_COL + i, c.sep ? 8 : 96));
 }
 
+/** Разбор даты, введённой руками: 15.08, 15.08.26 или 15.08.2026. «15.08» без года — ближайшая прошедшая. */
+function parseManualDate(raw) {
+  const m = String(raw || '').trim().match(/^(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?$/);
+  if (!m) return null;
+  const year = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
+  let d = new Date(year, +m[2] - 1, +m[1]);
+  if (!m[3] && d.getTime() - Date.now() > 31 * 864e5) d = new Date(year - 1, +m[2] - 1, +m[1]);
+  return d;
+}
+
+/** Дата старта из «Успеваемости» → Students!E (по ней считается план недель). Пусто — очистить. */
+function matrixSetStart(ss, student, raw) {
+  const sSheet = ss.getSheetByName(SHEETS.STUDENTS);
+  const sData = sSheet.getDataRange().getValues();
+  const v = String(raw || '').trim();
+  for (let i = 1; i < sData.length; i++) {
+    if (String(sData[i][S_COL.NAME - 1]).trim() !== student) continue;
+    if (!v || v === 'нет даты') { sSheet.getRange(i + 1, S_COL.START).setValue(''); return; }
+    const d = parseManualDate(v);
+    if (d) sSheet.getRange(i + 1, S_COL.START).setValue(Utilities.formatDate(d, TZ, 'yyyy-MM-dd'));
+    return;
+  }
+}
+
 /** Ручная правка ячейки в «Успеваемости» → запись в Progress_and_Debts. */
 function matrixOnEdit(e) {
   const sh = e.range.getSheet();
@@ -850,6 +874,7 @@ function matrixOnEdit(e) {
     for (let dc = 0; dc < vals[dr].length; dc++) {
       const col = c0 + dc;
       touched = true;
+      if (col === 4) { matrixSetStart(ss, student, vals[dr][dc]); continue; } // «Старт» → Students, колонка E
       if (col < MATRIX_FIRST_COL) continue;
       const title = normTitle(titles[col - 1]);
       if (!title) continue;
