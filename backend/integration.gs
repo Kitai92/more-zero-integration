@@ -328,7 +328,7 @@ function handleAuth(ss, me) {
         name: me.name,
         mentor: d[S_COL.MENTOR - 1],
         start_date: d[S_COL.START - 1],
-        current_week: d[S_COL.WEEK - 1],
+        current_week: studentWeek(d),
         status: d[S_COL.STATUS - 1],
         bar: String(d[S_COL.BAR - 1] || '').trim(),
         quiz_access_until: parseAccess(d[S_COL.QUIZ_ACCESS_UNTIL - 1])
@@ -512,7 +512,7 @@ function getFastMentorDashboard(ss) {
     list.push({
       name: sName,
       mentor: sData[i][S_COL.MENTOR - 1],
-      current_week: sData[i][S_COL.WEEK - 1],
+      current_week: studentWeek(sData[i]),
       bar: String(sData[i][S_COL.BAR - 1] || '').trim(),
       passed_count: st.passed,
       debts_count: st.debts,
@@ -704,7 +704,7 @@ function buildMatrixData(aData, sData, pData, today) {
   push(blank(''), blank(MC.white), blank('#121212'), 'gap');
 
   // 4 — недели, 5 — нормативы
-  const WEEK_NAMES = ['НЕДЕЛЯ 0 · ПЕРВЫЙ ДЕНЬ', 'НЕДЕЛЯ 1', 'НЕДЕЛЯ 2', 'НЕДЕЛЯ 3', 'НЕДЕЛЯ 4', 'НЕДЕЛЯ 5', 'НЕДЕЛЯ 6', 'НЕДЕЛЯ 7', 'НЕДЕЛЯ 8', 'НЕДЕЛЯ 9', 'НЕДЕЛЯ 10 · ХВОСТЫ'];
+  const WEEK_NAMES = ['НЕДЕЛЯ 0', 'НЕДЕЛЯ 1', 'НЕДЕЛЯ 2', 'НЕДЕЛЯ 3', 'НЕДЕЛЯ 4', 'НЕДЕЛЯ 5', 'НЕДЕЛЯ 6', 'НЕДЕЛЯ 7', 'НЕДЕЛЯ 8', 'НЕДЕЛЯ 9', 'НЕДЕЛЯ 10 · ХВОСТЫ'];
   const r4 = blank(''), b4 = blank(MC.week), r5 = ['Стажёр', 'Ментор', 'Бар', 'Старт'], b5 = blank(MC.title);
   for (let i = 0; i < MATRIX_FIRST_COL - 1; i++) b4[i] = MC.white;
   cols.forEach((c, i) => {
@@ -730,12 +730,12 @@ function buildMatrixData(aData, sData, pData, today) {
     cols.forEach((c, ci) => {
       const k = MATRIX_FIRST_COL - 1 + ci;
       if (c.sep) { row.push(''); plan.push(''); rowBg[k] = planBg[k] = MC.sep; return; }
-      // План: неделя 0 — день старта, неделя N — 7 дней начиная со старт + 7·(N−1)
+      // План: 11 недель по 7 дней, неделя N — с «старт + 7·N» по «старт + 7·N + 6»
       let weekEnd = null;
       if (start) {
-        const from = new Date(start.getTime() + Math.max(c.week - 1, 0) * 7 * 864e5);
-        weekEnd = c.week === 0 ? from : new Date(from.getTime() + 6 * 864e5);
-        plan.push(c.first ? (c.week === 0 ? ddmm(from) : ddmm(from) + ' – ' + ddmm(weekEnd)) : '');
+        const from = new Date(start.getTime() + c.week * 7 * 864e5);
+        weekEnd = new Date(from.getTime() + 6 * 864e5);
+        plan.push(c.first ? ddmm(from) + ' – ' + ddmm(weekEnd) : '');
       } else {
         plan.push('');
       }
@@ -943,12 +943,18 @@ function removeReminders() {
   ScriptApp.getProjectTriggers().filter(t => names.indexOf(t.getHandlerFunction()) !== -1).forEach(t => ScriptApp.deleteTrigger(t));
 }
 
-/** Неделя программы по календарю: дни 0–6 от старта — неделя 1 (неделя 0 = первый день), дальше +1 каждые 7 дней, максимум 10. */
+/** Неделя программы по календарю: 11 недель по 7 дней, с нулевой по десятую. Дни 0–6 от старта — неделя 0. */
 function planWeek(start, today) {
   if (!start) return null;
   const days = Math.floor((startOfDay(today) - startOfDay(start)) / 864e5);
   if (days < 0) return 0;
-  return Math.min(10, Math.floor(days / 7) + 1);
+  return Math.min(10, Math.floor(days / 7));
+}
+
+/** Текущая неделя стажёра: по календарю от даты старта, если её нет — из колонки Current_Week. */
+function studentWeek(row) {
+  const w = planWeek(toDateValue(row[S_COL.START - 1]), new Date());
+  return w === null ? row[S_COL.WEEK - 1] : w;
 }
 function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
 
@@ -985,9 +991,8 @@ function remindersState(ss, today) {
       mentor: String(sData[i][S_COL.MENTOR - 1] || '').trim(),
       total: recs.length,
       passed: recs.filter(r => r.status === 'Сдано').length,
-      // неделя 0 сдаётся в первый день, поэтому показываем её вместе с неделей 1
-      thisWeek: recs.filter(r => open(r) && (r.week === week || (week === 1 && r.week === 0)) && !isDebtWeek(r)),
-      overdue: recs.filter(r => open(r) && r.week < week && !(week === 1 && r.week === 0)),
+      thisWeek: recs.filter(r => open(r) && r.week === week && !isDebtWeek(r)),
+      overdue: recs.filter(r => open(r) && r.week < week),
       debts: recs.filter(r => r.status === 'Хвост' || r.status === 'Не сдано'),
       issued: recs.filter(r => r.status === 'Выдано'),
       review: recs.filter(r => r.status === 'На проверке'),
@@ -1012,7 +1017,7 @@ function traineeReminderText(st) {
   if (st.overdue.length) parts.push('⏰ <b>Не сдано с прошлых недель:</b>\n' + bulletList(st.overdue, 8));
   if (st.debts.length) parts.push('🔁 <b>Хвосты:</b>\n' + bulletList(st.debts, 8));
   if (!parts.length) return '';
-  return 'Добрый день, ' + htmlEsc(st.name.split(' ')[0]) + '. Неделя интеграции: ' + st.week + ' из 10.\n\n' +
+  return 'Добрый день, ' + htmlEsc(st.name.split(' ')[0]) + '. Неделя интеграции: ' + st.week + ' (программа — 11 недель, с 0-й по 10-ю).\n\n' +
     parts.join('\n\n') +
     '\n\nСдано: ' + st.passed + ' из ' + st.total + '. Договорись с ментором о сдаче.';
 }

@@ -118,7 +118,7 @@
         <div class="flex justify-between items-start mb-2">
           <div>
             <span class="inline-block bg-white text-nbBorder border-2 border-nbBorder px-2 py-0.5 rounded-md text-[11px] font-black uppercase mb-1" id="trainee-week-tag">
-              Неделя 0 из 10
+              Неделя 0 · программа 0–10
             </span>
             <h2 class="text-xl font-black" id="trainee-name-display">Имя Стажера</h2>
           </div>
@@ -702,7 +702,7 @@
       const s = data.student;
       traineeCurrentWeek = s.current_week;
       document.getElementById('trainee-name-display').innerText = s.name;
-      document.getElementById('trainee-week-tag').innerText = `Неделя ${s.current_week} из 10` + (s.bar ? ` · ${s.bar}` : '');
+      document.getElementById('trainee-week-tag').innerText = `Неделя ${s.current_week} · программа 0–10` + (s.bar ? ` · ${s.bar}` : '');
 
       currentRecords = data.records || [];
       renderTraineeData(data.passed_count, data.debts_count, currentRecords);
