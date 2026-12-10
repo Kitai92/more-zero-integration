@@ -232,7 +232,11 @@ function doGet() {
   return responseJSON({ success: true, service: 'more-zero-integration', version: 2 });
 }
 
+// Момент начала обработки запроса: время работы скрипта уходит в ответ (server_ms) для замера скорости
+let REQ_T0 = 0;
+
 function doPost(e) {
+  REQ_T0 = Date.now();
   try {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch (err) { return responseJSON({ success: false, error: 'Некорректный запрос' }); }
@@ -566,9 +570,32 @@ function shuffle(arr) {
 }
 
 function responseJSON(data) {
+  if (REQ_T0 && data && typeof data === 'object' && !Array.isArray(data)) data.server_ms = Date.now() - REQ_T0;
   return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
 }
 
+
+// ==================== ПОДОГРЕВ ====================
+// Триггер раз в 5 минут дёргает скрипт и таблицу, чтобы первый запрос из приложения реже попадал на «холодный старт».
+// Установка: один раз выбрать installKeepWarm в списке функций и нажать «Выполнить». Отключение: removeKeepWarm.
+
+function keepWarm() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ss.getSheetByName(SHEETS.STUDENTS).getLastRow();
+  getAssessmentsIndex(ss); // заодно держим кэш списка тестов свежим
+}
+
+function installKeepWarm() {
+  removeKeepWarm();
+  ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
+  Logger.log('Подогрев включён: keepWarm каждые 5 минут');
+}
+
+function removeKeepWarm() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'keepWarm')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+}
 
 // ==================== ОПРОСНИКИ В ПРИЛОЖЕНИИ ====================
 

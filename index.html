@@ -487,14 +487,61 @@
      * Единая точка вызова бэкенда: POST text/plain (без preflight),
      * initData всегда в теле, ошибка сервера = исключение.
      */
+    // ===== Замер скорости: долгое нажатие на значок роли (справа вверху) показывает время запросов =====
+    const PERF_LOG = [];
+    function perfLog(name, t0, serverMs, ok) {
+      PERF_LOG.push({ name, ms: Math.round(performance.now() - t0), server: serverMs, ok, at: Math.round(t0) });
+      if (PERF_LOG.length > 30) PERF_LOG.shift();
+    }
+    function showPerfPanel() {
+      let box = document.getElementById('perf-panel');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'perf-panel';
+        box.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:#fff;border:2.5px solid #121212;border-radius:16px;box-shadow:4px 4px 0 #121212;padding:12px;font:12px/1.45 ui-monospace,monospace;max-height:70vh;overflow:auto;user-select:text;-webkit-user-select:text';
+        box.onclick = () => box.remove();
+        document.body.appendChild(box);
+      }
+      const rows = PERF_LOG.map(r => {
+        const net = r.server != null ? r.ms - r.server : null;
+        return `<div style="border-top:1px dashed #ccc;padding:3px 0">${r.ok ? '' : '❌ '}<b>${esc(r.name)}</b>: ${r.ms} мс` +
+          (r.server != null ? ` <span style="color:#666">(скрипт ${r.server} · Google/сеть ${net})</span>` : '') + `<br><span style="color:#999">старт через ${r.at} мс после открытия</span></div>`;
+      }).join('');
+      box.innerHTML = `<div style="font-weight:800;margin-bottom:4px">⏱ Скорость запросов</div>` +
+        `<div>Страница готова: ${Math.round(PERF_PAGE_READY)} мс</div>` + (rows || '<div>Запросов ещё не было</div>') +
+        `<div style="color:#999;margin-top:6px">Нажми, чтобы закрыть. Можно выделить и скопировать текст.</div>`;
+    }
+    let PERF_PAGE_READY = 0;
+    document.addEventListener('DOMContentLoaded', () => {
+      PERF_PAGE_READY = performance.now();
+      const badge = document.getElementById('user-role-badge');
+      let timer = null;
+      const start = () => { timer = setTimeout(showPerfPanel, 700); };
+      const stop = () => { clearTimeout(timer); };
+      badge.addEventListener('touchstart', start, { passive: true });
+      badge.addEventListener('touchend', stop);
+      badge.addEventListener('touchmove', stop, { passive: true });
+      badge.addEventListener('mousedown', start);
+      badge.addEventListener('mouseup', stop);
+      badge.addEventListener('mouseleave', stop);
+    });
+
     async function api(action, params = {}) {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
-      });
-      if (!res.ok) throw new Error('Сервер ответил ' + res.status);
-      const data = await res.json();
+      const t0 = performance.now();
+      let res, data;
+      try {
+        res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
+        });
+        if (!res.ok) throw new Error('Сервер ответил ' + res.status);
+        data = await res.json();
+        perfLog(action, t0, data && data.server_ms, true);
+      } catch (err) {
+        perfLog(action, t0, null, false);
+        throw err;
+      }
       if (!data.success && data.role !== 'unauthorized') {
         const err = new Error(data.error || 'Неизвестная ошибка сервера');
         err.authError = !!data.auth_error;
@@ -1419,13 +1466,21 @@
     const stressState = { allowed: false, testerName: '', db: { More: [], Zero: [] }, bar: 'More', empIdx: -1, scores: new Array(8).fill(null), inited: false };
 
     async function stressApi(action, params = {}) {
-      const res = await fetch(STRESS_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
-      });
-      if (!res.ok) throw new Error('Сервер ответил ' + res.status);
-      return res.json();
+      const t0 = performance.now();
+      try {
+        const res = await fetch(STRESS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(Object.assign({ action, initData: TG_INIT_DATA }, params))
+        });
+        if (!res.ok) throw new Error('Сервер ответил ' + res.status);
+        const json = await res.json();
+        perfLog('стресс-тест: ' + action, t0, null, true);
+        return json;
+      } catch (err) {
+        perfLog('стресс-тест: ' + action, t0, null, false);
+        throw err;
+      }
     }
 
     function setupSeniorScreen() {
