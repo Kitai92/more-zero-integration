@@ -915,6 +915,239 @@ function matrixOnEdit(e) {
   if (touched) rebuildMatrix(true);
 }
 
+// ==================== НАПОМИНАНИЯ ====================
+// Стажёрам — каждый день в 13:00 (мск): что по плану на неделе, что просрочено, хвосты, невыполненные выдачи.
+// Менторам — в понедельник план по своим стажёрам, в воскресенье отчёт за неделю.
+// Сервис-тренеру (роль со словом «тренер» в Mentors) — в понедельник и четверг отчёт «что изменилось» по всем стажёрам.
+// Установка: один раз запустить installReminders. Проверка без рассылки: previewReminders — всё уходит только сервис-тренерам.
+
+const REMIND_HOUR_TRAINEE = 13;
+const REMIND_HOUR_MONDAY = 12;
+const REMIND_HOUR_SUNDAY = 20;
+const REMIND_HOUR_TRAINER = 10;
+const REMIND_INACTIVE = /завершил|неактив|уволен|отчислен|ушёл|ушел|пауза/i;
+
+function installReminders() {
+  removeReminders();
+  ScriptApp.newTrigger('sendTraineeReminders').timeBased().everyDays(1).atHour(REMIND_HOUR_TRAINEE).nearMinute(0).inTimezone(TZ).create();
+  ScriptApp.newTrigger('sendMentorMondayPlan').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(REMIND_HOUR_MONDAY).nearMinute(0).inTimezone(TZ).create();
+  ScriptApp.newTrigger('sendMentorSundayReport').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(REMIND_HOUR_SUNDAY).nearMinute(0).inTimezone(TZ).create();
+  [ScriptApp.WeekDay.MONDAY, ScriptApp.WeekDay.THURSDAY].forEach(d =>
+    ScriptApp.newTrigger('sendTrainerReport').timeBased().onWeekDay(d).atHour(REMIND_HOUR_TRAINER).nearMinute(0).inTimezone(TZ).create());
+  Logger.log('Напоминания включены: стажёрам ежедневно в ' + REMIND_HOUR_TRAINEE + ':00, менторам пн ' + REMIND_HOUR_MONDAY + ':00 и вс ' + REMIND_HOUR_SUNDAY +
+    ':00, сервис-тренеру пн и чт в ' + REMIND_HOUR_TRAINER + ':00 (мск)');
+}
+
+function removeReminders() {
+  const names = ['sendTraineeReminders', 'sendMentorMondayPlan', 'sendMentorSundayReport', 'sendTrainerReport'];
+  ScriptApp.getProjectTriggers().filter(t => names.indexOf(t.getHandlerFunction()) !== -1).forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+/** Неделя программы по календарю: дни 0–6 от старта — неделя 1 (неделя 0 = первый день), дальше +1 каждые 7 дней, максимум 10. */
+function planWeek(start, today) {
+  if (!start) return null;
+  const days = Math.floor((startOfDay(today) - startOfDay(start)) / 864e5);
+  if (days < 0) return 0;
+  return Math.min(10, Math.floor(days / 7) + 1);
+}
+function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+
+/** Состояние всех стажёров: неделя, план, просрочка, хвосты, выдачи, сдачи за последние 7 дней. */
+function remindersState(ss, today) {
+  const sData = ss.getSheetByName(SHEETS.STUDENTS).getDataRange().getValues();
+  const pData = ss.getSheetByName(SHEETS.PROGRESS).getDataRange().getValues();
+  const byStudent = {};
+  for (let j = 1; j < pData.length; j++) {
+    const n = String(pData[j][P_COL.STUDENT - 1]).trim();
+    (byStudent[n] = byStudent[n] || []).push({
+      week: Number(pData[j][P_COL.WEEK - 1]) || 0,
+      title: String(pData[j][P_COL.TITLE - 1]).trim(),
+      status: String(pData[j][P_COL.STATUS - 1] || 'Ожидает'),
+      date: toDateValue(pData[j][P_COL.TIMESTAMP - 1])
+    });
+  }
+  const weekAgo = startOfDay(today) - 7 * 864e5;
+  const list = [];
+  for (let i = 1; i < sData.length; i++) {
+    const name = String(sData[i][S_COL.NAME - 1] || '').trim();
+    if (!name) continue;
+    if (REMIND_INACTIVE.test(String(sData[i][S_COL.STATUS - 1] || ''))) continue;
+    const start = toDateValue(sData[i][S_COL.START - 1]);
+    const week = planWeek(start, today) ?? (Number(sData[i][S_COL.WEEK - 1]) || 0);
+    const recs = byStudent[name] || [];
+    const isDebtWeek = r => /хвост/i.test(r.title) && r.week === 10;
+    const open = r => r.status === 'Ожидает' || r.status === '';
+    const st = {
+      _recs: recs,
+      name, week, start,
+      tg: String(sData[i][S_COL.TG_ID - 1] || '').trim(),
+      mentorTg: String(sData[i][S_COL.MENTOR_ID - 1] || '').trim(),
+      mentor: String(sData[i][S_COL.MENTOR - 1] || '').trim(),
+      total: recs.length,
+      passed: recs.filter(r => r.status === 'Сдано').length,
+      // неделя 0 сдаётся в первый день, поэтому показываем её вместе с неделей 1
+      thisWeek: recs.filter(r => open(r) && (r.week === week || (week === 1 && r.week === 0)) && !isDebtWeek(r)),
+      overdue: recs.filter(r => open(r) && r.week < week && !(week === 1 && r.week === 0)),
+      debts: recs.filter(r => r.status === 'Хвост' || r.status === 'Не сдано'),
+      issued: recs.filter(r => r.status === 'Выдано'),
+      review: recs.filter(r => r.status === 'На проверке'),
+      passedWeek: recs.filter(r => r.status === 'Сдано' && r.date && r.date.getTime() >= weekAgo),
+      debtsWeek: recs.filter(r => (r.status === 'Хвост') && r.date && r.date.getTime() >= weekAgo)
+    };
+    list.push(st);
+  }
+  return list;
+}
+
+function bulletList(items, max) {
+  const shown = items.slice(0, max).map(r => '• ' + htmlEsc(r.title));
+  if (items.length > max) shown.push('• и ещё ' + (items.length - max));
+  return shown.join('\n');
+}
+
+function traineeReminderText(st) {
+  const parts = [];
+  if (st.issued.length) parts.push('📝 <b>Выдано, ждёт твоих ответов:</b>\n' + bulletList(st.issued, 6));
+  if (st.thisWeek.length) parts.push('📌 <b>По плану на этой неделе:</b>\n' + bulletList(st.thisWeek, 8));
+  if (st.overdue.length) parts.push('⏰ <b>Не сдано с прошлых недель:</b>\n' + bulletList(st.overdue, 8));
+  if (st.debts.length) parts.push('🔁 <b>Хвосты:</b>\n' + bulletList(st.debts, 8));
+  if (!parts.length) return '';
+  return 'Добрый день, ' + htmlEsc(st.name.split(' ')[0]) + '. Неделя интеграции: ' + st.week + ' из 10.\n\n' +
+    parts.join('\n\n') +
+    '\n\nСдано: ' + st.passed + ' из ' + st.total + '. Договорись с ментором о сдаче.';
+}
+
+function sendTraineeReminders() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  remindersState(ss, new Date()).forEach(st => {
+    const text = traineeReminderText(st);
+    if (text && st.tg) tgSend(st.tg, text, { text: 'Открыть приложение', web_app: { url: APP_URL } });
+  });
+}
+
+/** Активные менторы из листа Mentors. */
+function activeMentors(ss) {
+  const mData = ss.getSheetByName(SHEETS.MENTORS).getDataRange().getValues();
+  const res = [];
+  for (let i = 1; i < mData.length; i++) {
+    const tg = String(mData[i][0] || '').trim();
+    const status = String(mData[i][4] || '').trim();
+    if (!tg || (status && status !== 'Активен')) continue;
+    res.push({ tg: tg, name: String(mData[i][1] || '').trim(), trainer: /тренер/i.test(String(mData[i][2] || '')) });
+  }
+  return res;
+}
+
+/** Получатели менторских сводок: каждый ментор — только свои стажёры (по Mentor_Telegram_ID). */
+function mentorDigestTargets(ss, list) {
+  return activeMentors(ss)
+    .map(m => ({ tg: m.tg, name: m.name, all: false, students: list.filter(st => st.mentorTg === m.tg) }))
+    .filter(t => t.students.length);
+}
+
+// ---------- Отчёт сервис-тренеру: что изменилось с прошлого отчёта ----------
+
+function trainerReportText(ss, list, since) {
+  const sinceTs = startOfDay(since);
+  const attempts = readAttempts(ss);
+  const issuedBy = {};
+  attempts.forEach(x => {
+    const d = toDateValue(x.r[AT.Issued_At]);
+    if (d && d.getTime() >= sinceTs) (issuedBy[String(x.r[AT.Student_Name]).trim()] = issuedBy[String(x.r[AT.Student_Name]).trim()] || []).push(String(x.r[AT.Title]));
+  });
+  let totalPassed = 0, totalDebts = 0;
+  const blocks = list.map(st => {
+    const passed = st._recs.filter(r => r.status === 'Сдано' && r.date && r.date.getTime() >= sinceTs);
+    const debts = st._recs.filter(r => r.status === 'Хвост' && r.date && r.date.getTime() >= sinceTs);
+    const issued = issuedBy[st.name] || [];
+    totalPassed += passed.length; totalDebts += debts.length;
+    const lines = ['<b>' + htmlEsc(st.name) + '</b>' + (st.mentor ? ' · ' + htmlEsc(st.mentor) : '') + ' — неделя ' + st.week + ', сдано ' + st.passed + ' из ' + st.total];
+    if (passed.length) lines.push('✅ Сдано: ' + passed.map(r => htmlEsc(r.title) + ' (' + ddmm(r.date) + ')').join('; '));
+    if (debts.length) lines.push('🔁 Новые хвосты: ' + debts.map(r => htmlEsc(r.title)).join('; '));
+    if (issued.length) lines.push('📝 Выдано: ' + issued.map(htmlEsc).join('; '));
+    if (st.review.length) lines.push('⏳ Ждёт проверки: ' + st.review.length);
+    const behind = st.overdue.length;
+    if (behind) lines.push('⏰ Отстаёт от плана: ' + behind);
+    if (lines.length === 1) lines.push('Без изменений.');
+    return lines.join('\n');
+  });
+  const head = '📈 <b>Интеграция: изменения с ' + ddmm(since) + '</b>\nВсего сдано: ' + totalPassed + ', новых хвостов: ' + totalDebts + '.';
+  return clip(head + '\n\n' + blocks.join('\n\n'));
+}
+
+function sendTrainerReport() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const props = PropertiesService.getScriptProperties();
+  const now = new Date();
+  const last = props.getProperty('TRAINER_REPORT_LAST');
+  const since = last ? new Date(Number(last)) : new Date(now.getTime() - 4 * 864e5);
+  const list = remindersState(ss, now);
+  const text = trainerReportText(ss, list, since);
+  activeMentors(ss).filter(m => m.trainer).forEach(m => tgSend(m.tg, text, { text: 'Открыть ведомость', web_app: { url: APP_URL } }));
+  props.setProperty('TRAINER_REPORT_LAST', String(now.getTime()));
+}
+
+function mondayText(t) {
+  const blocks = t.students.map(st => {
+    const lines = ['<b>' + htmlEsc(st.name) + '</b> — неделя ' + st.week + (t.all && st.mentor ? ' · ментор ' + htmlEsc(st.mentor) : '') + ', сдано ' + st.passed + ' из ' + st.total];
+    if (st.thisWeek.length) lines.push('План на неделю:\n' + bulletList(st.thisWeek, 8));
+    if (st.overdue.length) lines.push('Отстаёт (' + st.overdue.length + '):\n' + bulletList(st.overdue, 5));
+    if (st.debts.length) lines.push('Хвосты:\n' + bulletList(st.debts, 5));
+    if (st.issued.length) lines.push('Выдано, ещё не ответил(а):\n' + bulletList(st.issued, 5));
+    if (st.review.length) lines.push('Ждут твоей проверки:\n' + bulletList(st.review, 5));
+    if (lines.length === 1) lines.push('Всё по плану.');
+    return lines.join('\n');
+  });
+  return clip('📋 <b>План по стажёрам на неделю</b>\n\n' + blocks.join('\n\n'));
+}
+
+function sundayText(t) {
+  const blocks = t.students.map(st => {
+    const lines = ['<b>' + htmlEsc(st.name) + '</b> — неделя ' + st.week + ', сдано ' + st.passed + ' из ' + st.total];
+    lines.push(st.passedWeek.length ? 'Сдано за неделю:\n' + st.passedWeek.map(r => '• ' + htmlEsc(r.title) + ' (' + ddmm(r.date) + ')').slice(0, 10).join('\n') : 'За неделю ничего не сдано.');
+    if (st.debtsWeek.length) lines.push('Новые хвосты:\n' + bulletList(st.debtsWeek, 5));
+    if (st.overdue.length || st.thisWeek.length) lines.push('Не сдано по плану: ' + (st.overdue.length + st.thisWeek.length));
+    if (st.review.length) lines.push('Ждут проверки: ' + st.review.length);
+    return lines.join('\n');
+  });
+  return clip('📊 <b>Отчёт по стажёрам за неделю</b>\n\n' + blocks.join('\n\n'));
+}
+
+function clip(text) { return text.length > 3900 ? text.slice(0, 3880) + '\n…' : text; }
+
+function sendMentorMondayPlan() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  mentorDigestTargets(ss, remindersState(ss, new Date())).forEach(t =>
+    tgSend(t.tg, mondayText(t), { text: 'Открыть ведомость', web_app: { url: APP_URL } }));
+}
+
+function sendMentorSundayReport() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  mentorDigestTargets(ss, remindersState(ss, new Date())).forEach(t =>
+    tgSend(t.tg, sundayText(t), { text: 'Открыть ведомость', web_app: { url: APP_URL } }));
+}
+
+/** Проверка: все виды сообщений уходят только сервис-тренерам, стажёрам и менторам ничего не отправляется. */
+function previewReminders() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const now = new Date();
+  const list = remindersState(ss, now);
+  const trainers = activeMentors(ss).filter(m => m.trainer);
+  const mentors = mentorDigestTargets(ss, list);
+  trainers.forEach(t => {
+    list.forEach(st => {
+      const text = traineeReminderText(st);
+      tgSend(t.tg, '👁 <i>Пример: так увидит стажёр ' + htmlEsc(st.name) + '</i>\n\n' + (text || '(сегодня напоминание не отправится — всё сдано по плану)'));
+    });
+    mentors.forEach(m => {
+      tgSend(t.tg, '👁 <i>Пример: план на понедельник для ' + htmlEsc(m.name) + '</i>\n\n' + mondayText(m));
+      tgSend(t.tg, '👁 <i>Пример: отчёт в воскресенье для ' + htmlEsc(m.name) + '</i>\n\n' + sundayText(m));
+    });
+    tgSend(t.tg, '👁 <i>Пример твоего отчёта (пн/чт), период — последние 4 дня</i>\n\n' + trainerReportText(ss, list, new Date(now.getTime() - 4 * 864e5)));
+  });
+  Logger.log('Примеры отправлены: ' + trainers.map(t => t.name).join(', '));
+}
+
 // ==================== ОПРОСНИКИ В ПРИЛОЖЕНИИ ====================
 
 function normTitle(t) {
