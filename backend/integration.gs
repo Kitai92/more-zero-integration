@@ -30,14 +30,14 @@ const AT = AT_HEADERS.reduce((o, h, i) => { o[h] = i; return o; }, {});
 const ACTIVE_ATTEMPT = ['Выдано', 'На проверке'];
 
 // Колонки листа Students (1-based)
-const S_COL = { TG_ID: 1, NAME: 2, MENTOR: 3, MENTOR_ID: 4, START: 5, END: 6, WEEK: 7, STATUS: 8, QUIZ_ACCESS_UNTIL: 9, BAR: 10 };
+// I (Quiz_Access_Until) — колонка устаревшего допуска на 30 минут, приложение её больше не читает
+const S_COL = { TG_ID: 1, NAME: 2, MENTOR: 3, MENTOR_ID: 4, START: 5, END: 6, WEEK: 7, STATUS: 8, BAR: 10 };
 // Колонки листа Progress_and_Debts (1-based)
 const P_COL = { ID: 1, STUDENT: 2, WEEK: 3, TITLE: 4, TYPE: 5, STATUS: 6, ATTEMPTS: 7, TIMESTAMP: 8, EVALUATOR: 9, FEEDBACK: 10 };
 
 const ALLOWED_STATUSES = ['Сдано', 'Хвост', 'Ожидает'];
 const PENDING_STATUSES = ['Выдано', 'На проверке'];
 const INIT_DATA_MAX_AGE_SEC = 24 * 60 * 60; // подпись действительна сутки
-const QUIZ_ACCESS_MINUTES = 30;
 const TZ = 'Europe/Moscow';
 
 // ==================== МЕНЮ И ГЕНЕРАЦИЯ СЕТКИ ====================
@@ -239,8 +239,10 @@ function doGet() {
 // Момент начала обработки запроса: время работы скрипта уходит в ответ (server_ms) для замера скорости
 let REQ_T0 = 0;
 let REQ_STEPS = null;  // [название, мс] — разбивка времени запроса для панели замера
-let REQ_MEMO = null;   // кэш прочитанных листов в пределах одного запроса (только для действий без записи)
+let REQ_MEMO = null;   // кэш прочитанных листов в пределах одного запроса (для действий без записи и после записи)
+let REQ_STABLE = null; // Students и Mentors: запросы приложения их не меняют, читаем один раз на любой запрос
 const READ_ONLY_ACTIONS = ['auth', 'get_student_live', 'get_mentor_dashboard', 'pending_reviews'];
+const STABLE_SHEETS = [SHEETS.STUDENTS, SHEETS.MENTORS];
 
 /** Выполнить fn и записать, сколько она заняла. */
 function timed(name, fn) {
@@ -250,17 +252,22 @@ function timed(name, fn) {
 
 /** Все значения листа; в запросах без записи лист читается один раз. */
 function sheetValues(ss, name) {
-  if (REQ_MEMO && REQ_MEMO[name]) return REQ_MEMO[name];
+  const memo = REQ_STABLE && STABLE_SHEETS.indexOf(name) !== -1 ? REQ_STABLE : REQ_MEMO;
+  if (memo && memo[name]) return memo[name];
   const sh = ss.getSheetByName(name);
   const v = sh ? timed('лист ' + name, () => sh.getDataRange().getValues()) : [];
-  if (REQ_MEMO) REQ_MEMO[name] = v;
+  if (memo) memo[name] = v;
   return v;
 }
+
+/** После записи: дальше в этом запросе читаем уже обновлённые листы, каждый по одному разу. */
+function freshReads() { REQ_MEMO = {}; }
 
 function doPost(e) {
   REQ_T0 = Date.now();
   REQ_STEPS = [];
   REQ_MEMO = null;
+  REQ_STABLE = {};
   try {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch (err) { return responseJSON({ success: false, error: 'Некорректный запрос' }); }
@@ -276,7 +283,6 @@ function doPost(e) {
       case 'get_student_live': return handleStudentLive(ss, me, body);
       case 'get_mentor_dashboard': requireMentor(me); return responseJSON({ success: true, students: getFastMentorDashboard(ss) });
       case 'get_practice_questions': requireKnown(me); return handlePractice(ss, body);
-      case 'toggle_quiz_access': requireMentor(me); return handleToggleAccess(ss, me, body);
       case 'mentor_set_status': requireMentor(me); return handleSetStatus(ss, me, body);
       case 'quiz_issue': requireMentor(me); return handleQuizIssue(ss, me, body);
       case 'quiz_cancel': requireMentor(me); return handleQuizCancel(ss, me, body);
@@ -330,8 +336,7 @@ function handleAuth(ss, me) {
         start_date: d[S_COL.START - 1],
         current_week: studentWeek(d),
         status: d[S_COL.STATUS - 1],
-        bar: String(d[S_COL.BAR - 1] || '').trim(),
-        quiz_access_until: parseAccess(d[S_COL.QUIZ_ACCESS_UNTIL - 1])
+        bar: String(d[S_COL.BAR - 1] || '').trim()
       },
       passed_count: countStatus(records, ['Сдано']),
       debts_count: countStatus(records, ['Хвост', 'Не сдано']),
@@ -357,34 +362,8 @@ function handleStudentLive(ss, me, body) {
     name: studentName,
     passed_count: countStatus(records, ['Сдано']),
     debts_count: countStatus(records, ['Хвост', 'Не сдано']),
-    quiz_access_until: parseAccess(row.data[S_COL.QUIZ_ACCESS_UNTIL - 1]),
     records: records
   });
-}
-
-function handleToggleAccess(ss, me, body) {
-  const studentName = String(body.student_name || '').trim();
-  const enable = body.enable === true || body.enable === 'true';
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const row = findStudentRow(ss, studentName);
-    if (!row) return responseJSON({ success: false, error: 'Стажёр не найден: ' + studentName });
-
-    let expireTimestamp = 0;
-    let expireStr = '';
-    if (enable) {
-      const expire = new Date(Date.now() + QUIZ_ACCESS_MINUTES * 60 * 1000);
-      expireTimestamp = expire.getTime();
-      expireStr = Utilities.formatDate(expire, TZ, 'yyyy-MM-dd HH:mm:ss');
-    }
-    row.sheet.getRange(row.rowIndex, S_COL.QUIZ_ACCESS_UNTIL).setValue(expireStr);
-
-    return responseJSON({ success: true, student_name: studentName, access_enabled: enable, quiz_access_until: expireTimestamp, by: me.name });
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 function handleSetStatus(ss, me, body) {
@@ -398,6 +377,7 @@ function handleSetStatus(ss, me, body) {
     return responseJSON({ success: false, error: 'Недопустимый статус: ' + newStatus });
   }
 
+  let result;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -422,19 +402,16 @@ function handleSetStatus(ss, me, body) {
 
     // Ручное решение ментора закрывает активную выдачу по этому нормативу
     const recId = String(pData[foundRow - 1][P_COL.ID - 1]).trim();
-    const atSheet = attemptsSheet(ss);
     readAttempts(ss).forEach(x => {
       if (String(x.r[AT.Record_ID]) === recId && ACTIVE_ATTEMPT.indexOf(x.r[AT.Status]) !== -1) {
-        atSheet.getRange(x.row, AT.Status + 1).setValue('Закрыто вручную');
-        atSheet.getRange(x.row, AT.Checked_By + 1).setValue(me.name);
-        atSheet.getRange(x.row, AT.Checked_At + 1).setValue(exactTime);
+        writeAttempt(ss, x, { Status: 'Закрыто вручную', Checked_By: me.name, Checked_At: exactTime });
       }
     });
-
-    return responseJSON({ success: true, updated_row: foundRow, status: newStatus, timestamp: exactTime, evaluator: me.name });
+    result = { success: true, updated_row: foundRow, status: newStatus, timestamp: exactTime, evaluator: me.name };
   } finally {
     lock.releaseLock();
   }
+  return responseJSON(Object.assign(result, studentBundle(ss, studentName)));
 }
 
 function handlePractice(ss, body) {
@@ -515,8 +492,7 @@ function getFastMentorDashboard(ss) {
       current_week: studentWeek(sData[i]),
       bar: String(sData[i][S_COL.BAR - 1] || '').trim(),
       passed_count: st.passed,
-      debts_count: st.debts,
-      quiz_access_until: parseAccess(sData[i][S_COL.QUIZ_ACCESS_UNTIL - 1])
+      debts_count: st.debts
     });
   }
   return list;
@@ -558,20 +534,11 @@ function getStudentRecords(ss, studentName) {
 function findStudentRow(ss, studentName) {
   const sheet = ss.getSheetByName(SHEETS.STUDENTS);
   if (!sheet) return null;
-  const data = sheet.getDataRange().getValues();
+  const data = sheetValues(ss, SHEETS.STUDENTS);
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][S_COL.NAME - 1]).trim() === studentName) return { sheet, rowIndex: i + 1, data: data[i] };
   }
   return null;
-}
-
-/** Строка 'yyyy-MM-dd HH:mm:ss' записана по Москве — разбираем явно, не полагаясь на часовой пояс скрипта. */
-function parseAccess(val) {
-  if (!val) return 0;
-  if (val instanceof Date) return val.getTime();
-  const m = String(val).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
-  if (!m) return 0;
-  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 3, +m[5], +m[6]); // МСК = UTC+3
 }
 
 function formatTs(val) {
@@ -1306,6 +1273,34 @@ function studentTgId(ss, studentName) {
   return row ? String(row.data[S_COL.TG_ID - 1]).trim() : '';
 }
 
+/**
+ * Свежая ведомость стажёра и список выдач — кладём прямо в ответ действия ментора,
+ * чтобы приложению не нужно было делать ещё два запроса. Ошибка здесь не ломает само действие.
+ */
+function studentBundle(ss, studentName) {
+  try {
+    freshReads();
+    const records = getStudentRecords(ss, studentName);
+    return {
+      student_name: studentName,
+      records: records,
+      passed_count: countStatus(records, ['Сдано']),
+      debts_count: countStatus(records, ['Хвост', 'Не сдано']),
+      pending: listActiveAttempts(ss)
+    };
+  } catch (err) {
+    return {};
+  }
+}
+
+/** Записать строку попытки целиком одной операцией. */
+function writeAttempt(ss, at, changes) {
+  const row = at.r.slice();
+  Object.keys(changes).forEach(k => { row[AT[k]] = changes[k]; });
+  attemptsSheet(ss).getRange(at.row, 1, 1, AT_HEADERS.length).setValues([row]);
+  at.r = row;
+}
+
 function nowStr() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
 
 /** Сообщение от бота; ошибки отправки не ломают основное действие. */
@@ -1330,6 +1325,7 @@ function htmlEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt
 function handleQuizIssue(ss, me, body) {
   const studentName = String(body.student_name || '').trim();
   const recordId = String(body.record_id || '').trim();
+  let result, notify = null;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -1359,34 +1355,37 @@ function handleQuizIssue(ss, me, body) {
     attemptsSheet(ss).appendRow(row);
     p.sheet.getRange(p.rowIndex, P_COL.STATUS).setValue('Выдано');
 
-    const button = a.mode === 'app'
-      ? { text: '📝 Начать тест', web_app: { url: APP_URL + '?quiz=' + attemptId } }
-      : { text: '📝 Открыть форму', url: a.form };
-    const sent = tgSend(tg,
+    result = { success: true, attempt_id: attemptId, status: 'Выдано', mode: a.mode };
+    notify = [tg,
       '📝 <b>' + htmlEsc(me.name) + '</b> выдал(а) тебе норматив <b>«' + htmlEsc(title) + '»</b>.\n' +
       (a.mode === 'app' ? 'Отвечай своими словами, ментор проверит.' : 'Заполни форму и скажи ментору, когда отправишь.'),
-      button);
-
-    return responseJSON({ success: true, attempt_id: attemptId, status: 'Выдано', mode: a.mode, notified: sent });
+      a.mode === 'app'
+        ? { text: '📝 Начать тест', web_app: { url: APP_URL + '?quiz=' + attemptId } }
+        : { text: '📝 Открыть форму', url: a.form }];
   } finally {
     lock.releaseLock();
   }
+  // Сообщение в Telegram — уже без блокировки, чтобы другие действия не ждали ответа Telegram
+  result.notified = tgSend(notify[0], notify[1], notify[2]);
+  return responseJSON(Object.assign(result, studentBundle(ss, studentName)));
 }
 
 // ---------- Ментор отменяет выдачу ----------
 function handleQuizCancel(ss, me, body) {
+  let studentName;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const at = findAttempt(ss, body.attempt_id);
     if (!at || ACTIVE_ATTEMPT.indexOf(at.r[AT.Status]) === -1) return responseJSON({ success: false, error: 'Активная выдача не найдена' });
-    attemptsSheet(ss).getRange(at.row, AT.Status + 1).setValue('Отменено');
-    const p = findProgressRow(ss, String(at.r[AT.Record_ID]), String(at.r[AT.Student_Name]));
+    studentName = String(at.r[AT.Student_Name]);
+    writeAttempt(ss, at, { Status: 'Отменено' });
+    const p = findProgressRow(ss, String(at.r[AT.Record_ID]), studentName);
     if (p) p.sheet.getRange(p.rowIndex, P_COL.STATUS).setValue(at.r[AT.Prev_Status] || 'Ожидает');
-    return responseJSON({ success: true });
   } finally {
     lock.releaseLock();
   }
+  return responseJSON(Object.assign({ success: true }, studentBundle(ss, studentName)));
 }
 
 // ---------- Стажёр открывает тест ----------
@@ -1408,6 +1407,7 @@ function handleQuizGet(ss, me, body) {
 
 // ---------- Стажёр отправляет ответы ----------
 function handleQuizSubmit(ss, me, body) {
+  let notify = null;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -1422,24 +1422,25 @@ function handleQuizSubmit(ss, me, body) {
     // Вопросы с вариантами проверяются автоматически
     const marks = qs.map((q, i) => q.type === 'choice' ? (normTitle(clean[i]) === normTitle(q.answer) ? 1 : 0) : null);
 
-    const sh = attemptsSheet(ss);
-    sh.getRange(at.row, AT.Status + 1).setValue('На проверке');
-    sh.getRange(at.row, AT.Submitted_At + 1).setValue(nowStr());
-    sh.getRange(at.row, AT.Answers_JSON + 1).setValue(JSON.stringify(clean));
-    sh.getRange(at.row, AT.Marks_JSON + 1).setValue(JSON.stringify(marks));
+    writeAttempt(ss, at, {
+      Status: 'На проверке',
+      Submitted_At: nowStr(),
+      Answers_JSON: JSON.stringify(clean),
+      Marks_JSON: JSON.stringify(marks)
+    });
     const p = findProgressRow(ss, String(at.r[AT.Record_ID]), me.name);
     if (p) p.sheet.getRange(p.rowIndex, P_COL.STATUS).setValue('На проверке');
 
     const mentorTg = String(at.r[AT.Issued_By_TG] || '').trim() ||
       String((findStudentRow(ss, me.name) || { data: [] }).data[S_COL.MENTOR_ID - 1] || '').trim();
-    tgSend(mentorTg,
+    notify = [mentorTg,
       '✅ <b>' + htmlEsc(me.name) + '</b> сдал(а) <b>«' + htmlEsc(at.r[AT.Title]) + '»</b> — пора проверить.',
-      { text: '🔎 Проверить', web_app: { url: APP_URL + '?review=' + at.r[AT.Attempt_ID] } });
-
-    return responseJSON({ success: true, status: 'На проверке' });
+      { text: '🔎 Проверить', web_app: { url: APP_URL + '?review=' + at.r[AT.Attempt_ID] } }];
   } finally {
     lock.releaseLock();
   }
+  tgSend(notify[0], notify[1], notify[2]);
+  return responseJSON({ success: true, status: 'На проверке' });
 }
 
 // ---------- Ментор открывает проверку ----------
@@ -1473,6 +1474,7 @@ function handleReviewSubmit(ss, me, body) {
   if (['Сдано', 'Хвост'].indexOf(decision) === -1) return responseJSON({ success: false, error: 'Решение: Сдано или Хвост' });
   const feedback = String(body.feedback || '').trim().slice(0, 1000);
 
+  let score, studentName, notify = null;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -1483,31 +1485,33 @@ function handleReviewSubmit(ss, me, body) {
     const qs = getQuestions(ss, String(at.r[AT.Assessment_ID]));
     const marks = (Array.isArray(body.marks) ? body.marks : []).slice(0, qs.length).map(m => m === 1 || m === true ? 1 : 0);
     while (marks.length < qs.length) marks.push(0);
-    const score = qs.length ? Math.round(marks.reduce((x, y) => x + y, 0) / qs.length * 1000) / 10 : 0;
+    score = qs.length ? Math.round(marks.reduce((x, y) => x + y, 0) / qs.length * 1000) / 10 : 0;
     const time = nowStr();
+    studentName = String(at.r[AT.Student_Name]);
 
-    const sh = attemptsSheet(ss);
-    sh.getRange(at.row, AT.Status + 1).setValue(decision);
-    sh.getRange(at.row, AT.Marks_JSON + 1).setValue(JSON.stringify(marks));
-    sh.getRange(at.row, AT.Score + 1).setValue(score / 100);
-    sh.getRange(at.row, AT.Checked_By + 1).setValue(me.name);
-    sh.getRange(at.row, AT.Checked_At + 1).setValue(time);
-    sh.getRange(at.row, AT.Feedback + 1).setValue(feedback);
+    writeAttempt(ss, at, {
+      Status: decision,
+      Marks_JSON: JSON.stringify(marks),
+      Score: score / 100,
+      Checked_By: me.name,
+      Checked_At: time,
+      Feedback: feedback
+    });
 
-    const p = findProgressRow(ss, String(at.r[AT.Record_ID]), String(at.r[AT.Student_Name]));
+    const p = findProgressRow(ss, String(at.r[AT.Record_ID]), studentName);
     if (p) {
       const attempts = (Number(p.data[P_COL.ATTEMPTS - 1]) || 0) + 1;
       const fb = score + '%' + (feedback ? ' — ' + feedback : '');
       p.sheet.getRange(p.rowIndex, P_COL.STATUS, 1, 5).setValues([[decision, attempts, time, me.name, fb]]);
     }
 
-    tgSend(String(at.r[AT.Student_TG] || '').trim(),
+    notify = [String(at.r[AT.Student_TG] || '').trim(),
       (decision === 'Сдано' ? '🎉' : '🔁') + ' «' + htmlEsc(at.r[AT.Title]) + '»: <b>' + decision + '</b> (' + score + '%).' +
       (feedback ? '\n💬 ' + htmlEsc(feedback) : '') + '\nПроверил(а): ' + htmlEsc(me.name),
-      { text: 'Открыть приложение', web_app: { url: APP_URL } });
-
-    return responseJSON({ success: true, status: decision, score: score });
+      { text: 'Открыть приложение', web_app: { url: APP_URL } }];
   } finally {
     lock.releaseLock();
   }
+  tgSend(notify[0], notify[1], notify[2]);
+  return responseJSON(Object.assign({ success: true, status: decision, score: score }, studentBundle(ss, studentName)));
 }
