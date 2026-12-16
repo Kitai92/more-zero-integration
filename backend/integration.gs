@@ -424,8 +424,7 @@ function handlePractice(ss, body) {
   if (!qSheet) return responseJSON({ success: false, error: 'Quizzes_Bank missing' });
 
   const qData = qSheet.getDataRange().getValues();
-  let matchedPool = [];
-  let backupPool = [];
+  const matchedPool = [];
 
   for (let i = 1; i < qData.length; i++) {
     const rowAssessmentId = String(qData[i][1] || '').trim().toLowerCase();
@@ -448,19 +447,18 @@ function handlePractice(ss, body) {
       explanation: explanation
     };
 
+    // Категории: SERVICE — сервис и приоритеты; пусто / spirits — микс всех спиритов (без сервиса);
+    // gin_vodka — ASM-012 + ASM-013; иначе — точное совпадение Assessment_ID.
+    // Чужими темами не добиваем: если в категории вопросов меньше, отдаём сколько есть.
     let isMatch;
-    if (!topic) isMatch = true;
+    if (!topic || topic === 'spirits') isMatch = rowAssessmentId !== 'service';
     else if (topic === 'gin_vodka') isMatch = rowAssessmentId === 'asm-012' || rowAssessmentId === 'asm-013';
     else isMatch = rowAssessmentId === topic;
 
-    (isMatch ? matchedPool : backupPool).push(qObj);
+    if (isMatch) matchedPool.push(qObj);
   }
 
-  matchedPool = shuffle(matchedPool);
-  if (matchedPool.length < count && backupPool.length > 0) {
-    matchedPool = matchedPool.concat(shuffle(backupPool).slice(0, count - matchedPool.length));
-  }
-  const selected = matchedPool.slice(0, count);
+  const selected = shuffle(matchedPool).slice(0, count);
 
   return responseJSON({ success: true, topic, requested_count: count, total_delivered: selected.length, questions: selected });
 }
