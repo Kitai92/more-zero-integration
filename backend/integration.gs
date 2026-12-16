@@ -47,6 +47,9 @@ function onOpen() {
     .createMenu('Бар Интеграция')
     .addItem('Сгенерировать сетку для всех новых стажеров', 'generateMissingStudentRecords')
     .addItem('Обновить лист «Успеваемость»', 'rebuildMatrixNow')
+    .addSeparator()
+    .addItem('Включить напоминания и отчёты', 'installRemindersFromMenu')
+    .addItem('Проверить, включены ли напоминания', 'remindersStatusFromMenu')
     .addToUi();
 }
 
@@ -886,7 +889,7 @@ function matrixOnEdit(e) {
 // Стажёрам — каждый день в 13:00 (мск): что по плану на неделе, что просрочено, хвосты, невыполненные выдачи.
 // Менторам — в понедельник план по своим стажёрам, в воскресенье отчёт за неделю.
 // Сервис-тренеру (роль со словом «тренер» в Mentors) — в понедельник и четверг отчёт «что изменилось» по всем стажёрам.
-// Установка: один раз запустить installReminders. Проверка без рассылки: previewReminders — всё уходит только сервис-тренерам.
+// Установка: меню таблицы «Бар Интеграция» → «Включить напоминания и отчёты» (или один раз запустить installReminders). Проверка без рассылки: previewReminders — всё уходит только сервис-тренерам.
 
 const REMIND_HOUR_TRAINEE = 13;
 const REMIND_HOUR_MONDAY = 12;
@@ -903,6 +906,30 @@ function installReminders() {
     ScriptApp.newTrigger('sendTrainerReport').timeBased().onWeekDay(d).atHour(REMIND_HOUR_TRAINER).nearMinute(0).inTimezone(TZ).create());
   Logger.log('Напоминания включены: стажёрам ежедневно в ' + REMIND_HOUR_TRAINEE + ':00, менторам пн ' + REMIND_HOUR_MONDAY + ':00 и вс ' + REMIND_HOUR_SUNDAY +
     ':00, сервис-тренеру пн и чт в ' + REMIND_HOUR_TRAINER + ':00 (мск)');
+}
+
+/** Из меню таблицы: ставит триггеры рассылок и показывает, что включено. */
+function installRemindersFromMenu() {
+  installReminders();
+  remindersStatusFromMenu();
+}
+
+/** Из меню таблицы: какие рассылки включены и когда последний раз уходил отчёт сервис-тренеру. */
+function remindersStatusFromMenu() {
+  const labels = {
+    sendTraineeReminders: 'стажёрам ежедневно в ' + REMIND_HOUR_TRAINEE + ':00',
+    sendMentorMondayPlan: 'менторам план, пн ' + REMIND_HOUR_MONDAY + ':00',
+    sendMentorSundayReport: 'менторам отчёт, вс ' + REMIND_HOUR_SUNDAY + ':00',
+    sendTrainerReport: 'сервис-тренеру отчёт, пн и чт ' + REMIND_HOUR_TRAINER + ':00'
+  };
+  const have = {};
+  ScriptApp.getProjectTriggers().forEach(t => { have[t.getHandlerFunction()] = true; });
+  const lines = Object.keys(labels).map(k => (have[k] ? '✅ ' : '❌ ') + labels[k]);
+  const last = PropertiesService.getScriptProperties().getProperty('TRAINER_REPORT_LAST');
+  lines.push('', 'Последний отчёт сервис-тренеру: ' + (last ? Utilities.formatDate(new Date(Number(last)), TZ, 'dd.MM.yyyy HH:mm') : 'ещё не отправлялся'));
+  const trainers = activeMentors(SpreadsheetApp.getActiveSpreadsheet()).filter(m => m.trainer);
+  lines.push('Получатели отчёта (роль «тренер» в Mentors): ' + (trainers.length ? trainers.map(m => m.name || m.tg).join(', ') : 'нет — отчёт никому не уйдёт'));
+  SpreadsheetApp.getUi().alert('Напоминания', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 function removeReminders() {
@@ -1313,8 +1340,11 @@ function tgSend(chatId, text, button) {
     const res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
       method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true
     });
-    return res.getResponseCode() === 200;
+    if (res.getResponseCode() === 200) return true;
+    console.error('tgSend ' + chatId + ': ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300));
+    return false;
   } catch (e) {
+    console.error('tgSend ' + chatId + ': ' + e);
     return false;
   }
 }
