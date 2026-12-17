@@ -1,0 +1,19 @@
+{
+  "name": "more-zero-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "iPhone-приложение More & Zero: оболочка Capacitor над index.html",
+  "type": "module",
+  "scripts": {
+    "www": "node build-www.mjs",
+    "sync": "node build-www.mjs && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

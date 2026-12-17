@@ -1,0 +1,69 @@
+# Каждую ночь забирает тексты из Notion и обновляет справочник приложения (reference/reference.json).
+# Нужен секрет репозитория NOTION_TOKEN (Settings → Secrets and variables → Actions):
+# ключ внутренней интеграции Notion, подключённой к странице «База знаний More & Zero».
+# Запустить вручную: вкладка Actions → «Справочник из Notion» → Run workflow.
+name: Справочник из Notion
+
+on:
+  schedule:
+    - cron: '0 1 * * *'   # 04:00 по Москве
+  workflow_dispatch:
+  push:                   # и сразу после правок самого робота
+    paths:
+      - 'tools/**'
+      - '.github/workflows/reference.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reference
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверить ключ Notion
+        id: token
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: |
+          if [ -z "$NOTION_TOKEN" ]; then
+            echo "::warning::Секрет NOTION_TOKEN не задан — справочник не обновлялся."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.ok == 'true'
+        with:
+          node-version: 20
+
+      - name: Выгрузить Notion
+        if: steps.token.outputs.ok == 'true'
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: |
+          cd tools && npm ci --no-audit --no-fund && cd ..
+          OLD=$(node -e "try{console.log(require('./reference/meta.json').version)}catch(e){console.log('')}")
+          node tools/notion-export.mjs
+          NEW=$(node -e "console.log(require('./reference/meta.json').version)")
+          if [ "$OLD" = "$NEW" ]; then
+            echo "Справочник не изменился ($NEW)."
+            git checkout -- reference/ 2>/dev/null || true
+          fi
+
+      - name: Сохранить
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          git config user.name "reference-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reference/
+          if git diff --cached --quiet; then echo "Нечего сохранять."; exit 0; fi
+          git commit -m "Справочник: обновлён из Notion"
+          git push
