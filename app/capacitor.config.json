@@ -1,0 +1,11 @@
+{
+  "appId": "com.kitai92.morezero",
+  "appName": "More & Zero",
+  "webDir": "www",
+  "backgroundColor": "#FAF7EE",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#FAF7EE",
+    "scheme": "More & Zero"
+  }
+}
