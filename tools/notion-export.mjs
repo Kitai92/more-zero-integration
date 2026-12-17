@@ -198,7 +198,7 @@ async function convert(blocks, ctx, out) {
         if (ctx.depth === 0) sections.push({ id: section, t: v.title || 'База', i: '🗓' });
         const items = rows.map(r => ({ id: plain(r.id), t: pageTitle(r), i: pageIcon(r) }));
         items.sort((a, b) => a.t.localeCompare(b.t, 'ru', { numeric: true }));
-        out.push(['h3', v.title || 'База']);
+        if (v.title && !/^(New database|Untitled|Без названия)$/i.test(v.title.trim())) out.push(['h3', v.title]);
         for (const it of items) { titles[it.id] = it.t; enqueue(it.id, ctx.depth + 1, section); out.push(['page', it.id, it.t]); }
         break;
       }
@@ -245,6 +245,15 @@ async function main() {
     const blocks = await convert(await listChildren(id), { depth, section: section || id, page: id }, []);
     pages[id] = { t, i: pageIcon(meta), s: depth === 0 ? '' : (section || id), d: depth, b: blocks, e: meta.last_edited_time };
     order.push(id);
+  }
+
+  // Пустые строки баз Notion (без названия и без текста) — мусор: убираем их и ссылки на них
+  const empty = new Set(order.filter(id => pages[id].t === 'Без названия' && !pages[id].b.length));
+  if (empty.size) {
+    for (let k = order.length - 1; k >= 0; k--) if (empty.has(order[k])) { delete pages[order[k]]; order.splice(k, 1); }
+    const clean = bl => bl.filter(x => !(x[0] === 'page' && empty.has(x[1]))).map(x => x.map(f => Array.isArray(f) && f.every(Array.isArray) ? clean(f) : f));
+    for (const id of order) pages[id].b = clean(pages[id].b);
+    console.log(`Убрано пустых страниц без названия: ${empty.size}`);
   }
 
   for (const sec of sections) if (pages[sec.id]) { sec.t = pages[sec.id].t; sec.i = pages[sec.id].i; }
