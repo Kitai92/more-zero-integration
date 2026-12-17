@@ -574,6 +574,27 @@
     const tg = window.Telegram ? window.Telegram.WebApp : null;
     const TG_INIT_DATA = (tg && tg.initData) || '';
 
+    // ===== iPhone-приложение (Capacitor): внешние ссылки открываются поверх приложения, а не в Safari =====
+    const IS_NATIVE_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    function openExternal(url) {
+      const B = IS_NATIVE_APP && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser;
+      if (B) { B.open({ url, presentationStyle: 'popover' }); return; }
+      if (tg && tg.openLink && TG_INIT_DATA) { tg.openLink(url); return; }
+      window.open(url, '_blank');
+    }
+    if (IS_NATIVE_APP) {
+      document.addEventListener('click', e => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (!a) return;
+        const href = a.getAttribute('href');
+        if (!/^https?:/i.test(href)) return;
+        e.preventDefault();
+        openExternal(href);
+      }, true);
+      const nativeOpen = window.open;
+      window.open = (url, target, features) => (/^https?:/i.test(String(url)) ? (openExternal(String(url)), null) : nativeOpen.call(window, url, target, features));
+    }
+
     // ===== Вход вне Telegram (iPhone-приложение, Safari): пропуск после кода от бота =====
     // Пропуск выдаёт сервер (verify_code), он действует год, продлевается при каждом заходе и подходит к обоим скриптам.
     const SESSION_KEY = 'mz_session_v1';
@@ -2173,9 +2194,10 @@
         if (!REF) {
           try { const local = await refIdb('readonly'); if (local && local.pages) refSetData(local); } catch (e) { console.warn('справочник с телефона:', e); }
         }
+        await refLoadBundled();
         try {
           const meta = await (await fetch(REF_BASE + 'meta.json?t=' + Date.now(), { cache: 'no-store' })).json();
-          if (!REF || REF.version !== meta.version) {
+          if (!REF || (REF.version !== meta.version && REF.generated < meta.generated)) {
             refStatus('обновляю...');
             const res = await fetch(REF_BASE + 'reference.json?v=' + meta.version);
             if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2190,6 +2212,14 @@
         }
       })();
       return refSyncing;
+    }
+    /** В iPhone-приложении: копия справочника, вшитая в сборку, — чтобы он был даже без сети при первом запуске. */
+    async function refLoadBundled() {
+      if (!IS_NATIVE_APP || REF) return;
+      try {
+        const res = await fetch('reference/reference.json');
+        if (res.ok) refSetData(await res.json());
+      } catch (e) { /* в сборке нет копии — не страшно */ }
     }
     function refTabOpened() {
       if (!notionCurrentCat) openNotionCategory('weeks');

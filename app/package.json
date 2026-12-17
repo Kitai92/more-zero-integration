@@ -9,6 +9,7 @@
     "sync": "node build-www.mjs && npx cap sync ios"
   },
   "dependencies": {
+    "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0"
   },

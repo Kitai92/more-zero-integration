@@ -1,7 +1,7 @@
 // Готовит app/www/index.html из общего index.html (тот же интерфейс, что в Telegram и на сайте).
 // Отличия для приложения: не грузим скрипт Telegram, растягиваем страницу под «чёлку» iPhone.
 // Запуск из папки app: node build-www.mjs   (или npm run sync — заодно обновит iOS-проект)
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 
 let html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const swap = (from, to) => {
@@ -20,4 +20,10 @@ swap('</head>', `  <style>
 </head>`);
 mkdirSync(new URL('./www/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./www/index.html', import.meta.url), html);
-console.log('app/www/index.html готов');
+// Копия справочника в сборке: работает без сети с первого запуска, дальше обновляется с сайта
+const ref = new URL('../reference/reference.json', import.meta.url);
+if (existsSync(ref)) {
+  mkdirSync(new URL('./www/reference/', import.meta.url), { recursive: true });
+  copyFileSync(ref, new URL('./www/reference/reference.json', import.meta.url));
+}
+console.log('app/www готов' + (existsSync(ref) ? ' (со справочником)' : ''));
