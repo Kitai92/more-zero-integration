@@ -1,0 +1,9 @@
+{
+  "name": "more-zero-tools",
+  "private": true,
+  "type": "module",
+  "description": "Робот выгрузки справочника из Notion (tools/notion-export.mjs)",
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  }
+}
