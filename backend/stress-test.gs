@@ -4,7 +4,7 @@
  * Script Properties:
  *   BOT_TOKEN     — токен @MMGhelpersbot (для проверки подписи и отчётов)
  *   ADMIN_CHAT_ID — куда слать отчёты
- * Фронт шлёт POST (text/plain) { action, initData, ... }.
+ * Фронт шлёт POST (text/plain) { action, initData | session, ... }.
  */
 
 const CONFIG = {
@@ -86,6 +86,129 @@ function getAllowedTesters() {
   return testers;
 }
 
+// ==================== ВХОД ВНЕ TELEGRAM (одноразовый код) ====================
+// Для iPhone-приложения и сайта в Safari. Человек вписывает имя и фамилию (или Telegram ID),
+// бот присылает ему 6 цифр, приложение меняет код на «пропуск» на год (продлевается при каждом заходе).
+// Пропуск = «v1.<Telegram ID>.<срок>.<подпись>», подпись — HMAC от ключа, выведенного из BOT_TOKEN,
+// поэтому его одинаково проверяют оба скрипта (интеграция и стресс-тест) и новые секреты не нужны.
+// Роль по-прежнему берётся только из таблицы: убрали человека из листа — пропуск перестаёт давать доступ.
+// Этот блок одинаковый в integration.gs и stress-test.gs.
+
+const SESSION_MAX_AGE_SEC = 365 * 24 * 3600; // год; при каждом входе в приложение срок продлевается
+const OTP_TTL_SEC = 600;      // код живёт 10 минут
+const OTP_MAX_TRIES = 5;      // попыток ввода на один код
+const OTP_RESEND_SEC = 60;    // новый код — не чаще раза в минуту
+
+/** Пользователь запроса: подпись Telegram или пропуск после входа по коду. */
+function resolveUser(body) {
+  if (body.initData) return verifyInitData(body.initData);
+  if (body.session) return verifySession(body.session);
+  throw new AuthError('Войдите по коду или откройте приложение через бота @MMGhelpersbot.');
+}
+
+function loginBytesHex(bytes) { return bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join(''); }
+
+function signSession(payload) {
+  const botToken = PropertiesService.getScriptProperties().getProperty('BOT_TOKEN');
+  if (!botToken) throw new Error('На сервере не задан BOT_TOKEN (Script Properties).');
+  const key = Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256,
+    Utilities.newBlob(botToken).getBytes(), Utilities.newBlob('MZAppSession').getBytes());
+  return loginBytesHex(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256,
+    Utilities.newBlob(payload).getBytes(), key));
+}
+
+function issueSession(tgId) {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC;
+  const payload = 'v1.' + tgId + '.' + exp;
+  return { session: payload + '.' + signSession(payload), session_expires: exp, session_uid: String(tgId) };
+}
+
+function verifySession(token) {
+  const p = String(token || '').split('.');
+  const expired = 'Вход устарел. Войдите по коду ещё раз.';
+  if (p.length !== 4 || p[0] !== 'v1' || !/^\d+$/.test(p[1]) || !/^\d+$/.test(p[2])) throw new AuthError(expired);
+  if (signSession(p.slice(0, 3).join('.')) !== p[3]) throw new AuthError(expired);
+  if (Number(p[2]) < Date.now() / 1000) throw new AuthError(expired);
+  return { id: p[1], via_session: true };
+}
+
+/** «Ёлкина  Анна» и «анна елкина» — одно и то же имя. */
+function loginNormName(s) {
+  return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ')
+    .split(' ').filter(Boolean).sort().join(' ');
+}
+
+/** candidates: [{ id, name }] — кому можно присылать код (берётся из листов этого скрипта). */
+function requestLoginCode(candidates, body) {
+  const q = String(body.login || '').trim();
+  if (q.length < 2) return { success: false, ok: false, error: 'Впишите имя и фамилию, как в таблице у ментора.' };
+  const n = loginNormName(q);
+  const seen = {};
+  const hits = candidates.filter(c => {
+    if (!c.id || seen[c.id]) return false;
+    const match = /^\d{5,}$/.test(q) ? c.id === q : loginNormName(c.name) === n;
+    if (match) seen[c.id] = true;
+    return match;
+  });
+  if (!hits.length) {
+    return { success: false, ok: false, not_found: true, error: 'Не нашли вас в списке. Проверьте имя и фамилию или впишите Telegram ID.' };
+  }
+  if (hits.length > 1) {
+    return { success: false, ok: false, error: 'Нашлось несколько человек с таким именем. Впишите ваш Telegram ID (его знает ментор).' };
+  }
+  const id = hits[0].id;
+  const cache = CacheService.getScriptCache();
+  if (cache.get('otp_wait_' + id)) return { success: false, ok: false, error: 'Код уже отправлен в Telegram. Новый можно запросить через минуту.' };
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const ticket = Utilities.getUuid();
+  cache.put('otp_t_' + ticket, JSON.stringify({ id, code, tries: 0, exp: Date.now() + OTP_TTL_SEC * 1000 }), OTP_TTL_SEC);
+  cache.put('otp_wait_' + id, '1', OTP_RESEND_SEC);
+  const sent = loginTgSend(id, '🔑 Код для входа в приложение More & Zero: <b>' + code + '</b>\n\n' +
+    'Действует 10 минут. Никому его не сообщайте. Если вы не входили — просто проигнорируйте это сообщение.');
+  if (!sent) {
+    cache.remove('otp_t_' + ticket);
+    cache.remove('otp_wait_' + id);
+    return { success: false, ok: false, error: 'Бот не смог вам написать. Откройте @MMGhelpersbot в Telegram, нажмите «Старт» и попробуйте снова.' };
+  }
+  return { success: true, ok: true, ticket };
+}
+
+function verifyLoginCode(body) {
+  const ticket = String(body.ticket || '');
+  const code = String(body.code || '').replace(/\D/g, '');
+  const cache = CacheService.getScriptCache();
+  const key = 'otp_t_' + ticket;
+  const raw = ticket ? cache.get(key) : null;
+  if (!raw) return { success: false, ok: false, error: 'Код устарел. Запросите новый.' };
+  const st = JSON.parse(raw);
+  if (st.code !== code) {
+    st.tries++;
+    const left = OTP_MAX_TRIES - st.tries;
+    if (left <= 0) { cache.remove(key); return { success: false, ok: false, error: 'Слишком много попыток. Запросите новый код.' }; }
+    cache.put(key, JSON.stringify(st), Math.max(1, Math.floor((st.exp - Date.now()) / 1000)));
+    return { success: false, ok: false, error: 'Неверный код. Осталось попыток: ' + left + '.' };
+  }
+  cache.remove(key);
+  return Object.assign({ success: true, ok: true }, issueSession(st.id));
+}
+
+function loginTgSend(chatId, text) {
+  const token = PropertiesService.getScriptProperties().getProperty('BOT_TOKEN');
+  if (!token || !chatId) return false;
+  try {
+    const res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ chat_id: chatId, text: text, parse_mode: 'HTML' })
+    });
+    if (res.getResponseCode() === 200) return true;
+    console.error('loginTgSend ' + chatId + ': ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300));
+  } catch (e) {
+    console.error('loginTgSend ' + chatId + ': ' + e);
+  }
+  return false;
+}
+
 // ==================== HTTP ====================
 
 function doGet() {
@@ -97,7 +220,13 @@ function doPost(e) {
     let body;
     try { body = JSON.parse(e.postData.contents); } catch (err) { return json({ ok: false, error: 'Некорректный запрос' }); }
 
-    const user = verifyInitData(body.initData);
+    if (body.action === 'request_code') {
+      const testers = getAllowedTesters();
+      return json(requestLoginCode(Object.keys(testers).map(id => ({ id: id, name: testers[id] })), body));
+    }
+    if (body.action === 'verify_code') return json(verifyLoginCode(body));
+
+    const user = resolveUser(body);
     const userId = String(user.id);
     const testerName = getAllowedTesters()[userId];
     if (!testerName) {
