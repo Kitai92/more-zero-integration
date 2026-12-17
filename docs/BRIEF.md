@@ -122,6 +122,13 @@ Telegram Mini App для обучения и контроля знаний ба�
 - Формат: `{ version, generated, root, site, sections:[{id,t,i}], pages:{ id:{ t, i, s, d, b, e } } }`, где `b` — блоки `['p'|'h1'..'h3'|'li'|'ol'|'quote'|'callout'|'toggle'|'table'|'page'|'file'|'code'|'hr', ...]`, в тексте `**жирный**`, `[текст](url)`, `[[id|название]]` — ссылка на другую страницу.
 - Приложение хранит справочник в IndexedDB (`mz_reference`), через 2,5 с после запуска и при открытии вкладки сверяет `meta.json`; новая версия скачивается целиком. Поиск — по словам без учёта регистра и «ё», по названиям, тексту страниц и тексту PDF; найденное подсвечивается в читалке, свёрнутые блоки с совпадением раскрываются. Адрес файлов абсолютный (`REF_BASE`), чтобы так же работало из iPhone-приложения.
 
+### iPhone-приложение (`app/`)
+
+- Capacitor 9, iOS-проект в `app/ios` (Swift Package Manager, без CocoaPods), bundle id `com.kitai92.morezero`, название «More & Zero», только портретная ориентация, иконка-заглушка M&Z в `Assets.xcassets/AppIcon.appiconset`.
+- `app/build-www.mjs` делает `app/www/index.html` из общего `index.html`: убирает скрипт Telegram, добавляет `viewport-fit=cover` и отступы под «чёлку». В приложении `window.Telegram` нет, поэтому оно работает как сайт вне Telegram: вход по коду, пропуск в `localStorage`, справочник в IndexedDB.
+- Сборка на Mac (нужны Xcode и Node.js 24+, Capacitor CLI 9 младше не запускается): `cd app && npm install && npm run sync && npx cap open ios` → Signing & Capabilities → Team → ▶ на подключённый iPhone. Подробно — `app/README.md`.
+- 17.12.2026 решено: сначала тест на iPhone Ильи с бесплатным Apple ID (сборка живёт 7 дней, push нет). Push, TestFlight и облачная сборка — после приглашения в команду App Store Connect друга Ильи.
+
 ## 6. Как выкатывать
 
 1. Бэкенд: вставить код в редактор Apps Script → Сохранить → «Начать развертывание» → «Управление развертываниями» → карандаш у активного развёртывания → Версия «Новая версия» → «Начать развертывание». URL не меняется.
