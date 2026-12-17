@@ -532,7 +532,7 @@
     const TG_INIT_DATA = (tg && tg.initData) || '';
 
     // ===== Вход вне Telegram (iPhone-приложение, Safari): пропуск после кода от бота =====
-    // Пропуск выдаёт сервер (verify_code), он действует 90 дней и подходит к обоим скриптам.
+    // Пропуск выдаёт сервер (verify_code), он действует год, продлевается при каждом заходе и подходит к обоим скриптам.
     const SESSION_KEY = 'mz_session_v1';
     function readSession() {
       try {
@@ -740,6 +740,7 @@
         return;
       }
 
+      if (data.renewed_session && APP_SESSION) saveSession(data.renewed_session);
       if (data.success && (data.role === 'mentor' || data.role === 'trainee')) {
         writeAuthCache(data);
         if (shownRole && shownRole !== data.role) hideAllViews();

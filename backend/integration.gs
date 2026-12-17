@@ -236,13 +236,13 @@ function resolveIdentity(ss, user) {
 
 // ==================== ВХОД ВНЕ TELEGRAM (одноразовый код) ====================
 // Для iPhone-приложения и сайта в Safari. Человек вписывает имя и фамилию (или Telegram ID),
-// бот присылает ему 6 цифр, приложение меняет код на «пропуск» на 90 дней.
+// бот присылает ему 6 цифр, приложение меняет код на «пропуск» на год (продлевается при каждом заходе).
 // Пропуск = «v1.<Telegram ID>.<срок>.<подпись>», подпись — HMAC от ключа, выведенного из BOT_TOKEN,
 // поэтому его одинаково проверяют оба скрипта (интеграция и стресс-тест) и новые секреты не нужны.
 // Роль по-прежнему берётся только из таблицы: убрали человека из листа — пропуск перестаёт давать доступ.
 // Этот блок одинаковый в integration.gs и stress-test.gs.
 
-const SESSION_MAX_AGE_SEC = 90 * 24 * 3600;
+const SESSION_MAX_AGE_SEC = 365 * 24 * 3600; // год; при каждом входе в приложение срок продлевается
 const OTP_TTL_SEC = 600;      // код живёт 10 минут
 const OTP_MAX_TRIES = 5;      // попыток ввода на один код
 const OTP_RESEND_SEC = 60;    // новый код — не чаще раза в минуту
@@ -367,6 +367,7 @@ function doGet() {
 let REQ_T0 = 0;
 let REQ_STEPS = null;  // [название, мс] — разбивка времени запроса для панели замера
 let REQ_MEMO = null;   // кэш прочитанных листов в пределах одного запроса (для действий без записи и после записи)
+let REQ_RENEW = null;  // продлённый пропуск (вход по коду): уходит в ответ на auth
 let REQ_STABLE = null; // Students и Mentors: запросы приложения их не меняют, читаем один раз на любой запрос
 const READ_ONLY_ACTIONS = ['auth', 'get_student_live', 'get_mentor_dashboard', 'pending_reviews'];
 const STABLE_SHEETS = [SHEETS.STUDENTS, SHEETS.MENTORS];
@@ -395,6 +396,7 @@ function doPost(e) {
   REQ_STEPS = [];
   REQ_MEMO = null;
   REQ_STABLE = {};
+  REQ_RENEW = null;
   try {
     let body = {};
     try { body = JSON.parse(e.postData.contents); } catch (err) { return responseJSON({ success: false, error: 'Некорректный запрос' }); }
@@ -406,6 +408,7 @@ function doPost(e) {
     if (action === 'verify_code') return responseJSON(verifyLoginCode(body));
     const user = timed('проверка подписи', () => resolveUser(body));
     const me = resolveIdentity(ss, user);
+    if (user.via_session && action === 'auth' && me.role !== 'guest') REQ_RENEW = issueSession(user.id);
 
     switch (action) {
       case 'auth': return handleAuth(ss, me);
@@ -707,6 +710,7 @@ function responseJSON(data) {
   if (REQ_T0 && data && typeof data === 'object' && !Array.isArray(data)) {
     data.server_ms = Date.now() - REQ_T0;
     if (REQ_STEPS) data.server_steps = REQ_STEPS;
+    if (REQ_RENEW) data.renewed_session = REQ_RENEW;
   }
   return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
 }
