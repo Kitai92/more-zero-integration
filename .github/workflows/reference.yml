@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '0 1 * * *'   # 04:00 по Москве
   workflow_dispatch:
+  push:                   # и сразу после правок самого робота
+    paths:
+      - 'tools/**'
+      - '.github/workflows/reference.yml'
 
 permissions:
   contents: write
