@@ -339,14 +339,14 @@
     </nav>
 
     <!-- Хедер ментора -->
-    <div class="bg-nbPurple border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal text-white">
-      <div class="flex justify-between items-start">
-        <div>
-          <span class="bg-white text-nbBorder px-2 py-0.5 rounded text-[10px] font-black uppercase">Наставник бара</span>
-          <h2 class="text-xl font-black mt-1" id="mentor-display-name">Ментор</h2>
-          <p class="text-xs font-bold text-purple-200" id="mentor-bars-info">Бары: More & Zero</p>
+    <div class="bg-nbPurple border-[2.5px] border-nbBorder rounded-2xl px-3 py-2.5 shadow-brutal text-nbBorder">
+      <div class="flex justify-between items-center gap-2">
+        <div class="min-w-0">
+          <span class="bg-white text-nbBorder border border-nbBorder px-1.5 py-0.5 rounded text-[10px] font-black uppercase">Наставник бара</span>
+          <h2 class="text-lg font-black leading-tight mt-1" id="mentor-display-name">Ментор</h2>
+          <p class="text-xs font-bold" id="mentor-bars-info">Бары: More & Zero</p>
         </div>
-        <div class="bg-nbGreen text-nbBorder border-2 border-nbBorder rounded-xl px-2.5 py-1 text-center shadow-brutal-sm">
+        <div class="bg-nbGreen text-nbBorder border-2 border-nbBorder rounded-xl px-2.5 py-1 text-center shadow-brutal-sm shrink-0">
           <span class="text-[9px] block font-black leading-none">РЕЖИМ</span>
           <span class="text-xs font-black">Онлайн</span>
         </div>
@@ -452,9 +452,9 @@
 
   <!-- ==================== ЭКРАН: СТАРШИЙ (только стресс-тест) ==================== -->
   <div id="view-senior" class="hidden mb-4">
-    <div class="bg-nbCyan border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal">
+    <div class="bg-nbCyan border-[2.5px] border-nbBorder rounded-2xl px-3 py-2.5 shadow-brutal">
       <span class="bg-white text-nbBorder border-2 border-nbBorder px-2 py-0.5 rounded-md text-[10px] font-black uppercase">Старший бармен</span>
-      <h2 class="text-xl font-black mt-1" id="senior-display-name">Старший</h2>
+      <h2 class="text-lg font-black leading-tight mt-1" id="senior-display-name">Старший</h2>
       <p class="text-xs font-bold text-gray-700">Ежемесячный стресс-тест More & Zero</p>
     </div>
   </div>
@@ -476,7 +476,7 @@
         <h3 class="font-extrabold text-sm leading-tight">🗓 Путь стажёра: недели 0–10</h3>
       </div>
       <div class="folder-tab bg-nbPink border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('intro')">
-        <h3 class="font-extrabold text-sm text-white leading-tight">📘 Стандарты и сервис</h3>
+        <h3 class="font-extrabold text-sm leading-tight">📘 Стандарты и сервис</h3>
       </div>
       <div class="folder-tab bg-nbGreen border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('lab')">
         <h3 class="font-extrabold text-sm leading-tight">🧪 Лаборатория</h3>
@@ -485,7 +485,7 @@
         <h3 class="font-extrabold text-sm leading-tight">🥃 Спириты</h3>
       </div>
       <div class="folder-tab bg-nbPurple border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('ttk')">
-        <h3 class="font-extrabold text-sm text-white leading-tight">📋 ТТК и меню</h3>
+        <h3 class="font-extrabold text-sm leading-tight">📋 ТТК и меню</h3>
       </div>
       <div class="folder-tab col-span-2 bg-white border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('contacts')">
         <h3 class="font-extrabold text-sm leading-tight">📇 Контакты и полезное</h3>
@@ -914,7 +914,7 @@
       'Сдано': 'bg-nbGreen',
       'Хвост': 'bg-nbPink text-white',
       'Выдано': 'bg-nbCyan',
-      'На проверке': 'bg-nbPurple text-white',
+      'На проверке': 'bg-nbPurple text-nbBorder',
       'Ожидает': 'bg-gray-100 text-gray-600'
     };
     function statusBadge(status) {
@@ -1093,7 +1093,7 @@
         }).join('');
       }
       if (review.length) {
-        html += `<div class="bg-nbPurple text-white border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal">
+        html += `<div class="bg-nbPurple text-nbBorder border-[2.5px] border-nbBorder rounded-2xl p-4 shadow-brutal">
             <h4 class="text-xs font-black uppercase mb-1">На проверке у ментора</h4>
             ${review.map(r => `<p class="text-xs font-bold">• ${esc(r.title)}</p>`).join('')}
           </div>`;
