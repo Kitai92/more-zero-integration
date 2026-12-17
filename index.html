@@ -15,7 +15,7 @@
     body { background-color: #FAF7EE; color: #121212; -webkit-tap-highlight-color: transparent; user-select: none; }
     .folder-tab { position: relative; }
     .folder-tab::before {
-      content: ''; position: absolute; top: -12px; left: 12px; width: 64px; height: 12px;
+      content: ''; position: absolute; top: -10px; left: 12px; width: 48px; height: 10px;
       border-top-left-radius: 8px; border-top-right-radius: 8px;
       border: 2.5px solid #121212; border-bottom: none; background-color: inherit;
     }
@@ -472,29 +472,23 @@
       <div id="ref-results" class="hidden space-y-2 max-h-[60vh] overflow-y-auto pr-1"></div>
     </div>
     <div class="grid grid-cols-2 gap-3 pt-2">
-      <div class="folder-tab col-span-2 bg-nbCyan border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('weeks')">
-        <span class="text-xl">🗓</span>
-        <h3 class="font-extrabold text-sm mt-2">Путь стажёра: недели 0–10</h3>
+      <div class="folder-tab col-span-2 bg-nbCyan border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('weeks')">
+        <h3 class="font-extrabold text-sm leading-tight">🗓 Путь стажёра: недели 0–10</h3>
       </div>
-      <div class="folder-tab bg-nbPink border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('intro')">
-        <span class="text-xl">📘</span>
-        <h3 class="font-extrabold text-sm text-white mt-2">Стандарты и сервис</h3>
+      <div class="folder-tab bg-nbPink border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('intro')">
+        <h3 class="font-extrabold text-sm text-white leading-tight">📘 Стандарты и сервис</h3>
       </div>
-      <div class="folder-tab bg-nbGreen border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('lab')">
-        <span class="text-xl">🧪</span>
-        <h3 class="font-extrabold text-sm mt-2">Лаборатория</h3>
+      <div class="folder-tab bg-nbGreen border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('lab')">
+        <h3 class="font-extrabold text-sm leading-tight">🧪 Лаборатория</h3>
       </div>
-      <div class="folder-tab bg-nbYellow border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('spirits')">
-        <span class="text-xl">🥃</span>
-        <h3 class="font-extrabold text-sm mt-2">Спириты</h3>
+      <div class="folder-tab bg-nbYellow border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('spirits')">
+        <h3 class="font-extrabold text-sm leading-tight">🥃 Спириты</h3>
       </div>
-      <div class="folder-tab bg-nbPurple border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('ttk')">
-        <span class="text-xl">📋</span>
-        <h3 class="font-extrabold text-sm text-white mt-2">ТТК и меню</h3>
+      <div class="folder-tab bg-nbPurple border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('ttk')">
+        <h3 class="font-extrabold text-sm text-white leading-tight">📋 ТТК и меню</h3>
       </div>
-      <div class="folder-tab col-span-2 bg-white border-[2.5px] border-nbBorder rounded-2xl p-3.5 shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('contacts')">
-        <span class="text-xl">📇</span>
-        <h3 class="font-extrabold text-sm mt-2">Контакты и полезное</h3>
+      <div class="folder-tab col-span-2 bg-white border-[2.5px] border-nbBorder rounded-2xl px-3 py-3 flex items-center shadow-brutal cursor-pointer brutal-btn" onclick="openNotionCategory('contacts')">
+        <h3 class="font-extrabold text-sm leading-tight">📇 Контакты и полезное</h3>
       </div>
     </div>
 
