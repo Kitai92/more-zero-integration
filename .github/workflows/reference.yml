@@ -8,7 +8,8 @@ on:
   schedule:
     - cron: '0 1 * * *'   # 04:00 по Москве
   workflow_dispatch:
-  push:                   # и сразу после правок самого робота
+  push:                   # и сразу после правок самого робота (только в main, чтобы не плодить выгрузки в рабочих ветках)
+    branches: [main]
     paths:
       - 'tools/**'
       - '.github/workflows/reference.yml'
