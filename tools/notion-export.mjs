@@ -59,7 +59,7 @@ async function queryDatabase(id) {
 
 // ---------- файлы на Google Диске ----------
 const driveFiles = new Map(); // нормализованное имя → ссылка
-const fileKey = n => String(n || '').toLowerCase().replace(/ё/g, 'е').replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-zа-я0-9]+/g, '');
+const fileKey = n => noCopySuffix(String(n || '')).toLowerCase().replace(/ё/g, 'е').replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-zа-я0-9]+/g, '');
 const unhtml = s => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 async function crawlDrive(folderId, depth = 0) {
   if (depth > 4) return;
@@ -116,6 +116,46 @@ function pageTitle(p) {
 }
 function pageIcon(p) { return p.icon && p.icon.type === 'emoji' ? p.icon.emoji : ''; }
 
+/**
+ * Фрагменты страницы PDF → читаемый текст. Пробелы между словами pdf.js отдаёт сам, свои не добавляем.
+ * Строки, перенесённые только из-за ширины колонки, склеиваем в абзац; между абзацами с отступом — пустая строка.
+ */
+function layoutText(items) {
+  const lines = []; let cur = null;
+  for (const it of items) {
+    if (it.str && !cur) cur = { t: '', x: it.transform[4], y: it.transform[5], r: 0, h: 0 };
+    if (cur) {
+      cur.t += it.str;
+      if (it.str.trim()) { cur.r = Math.max(cur.r, it.transform[4] + it.width); cur.h = Math.max(cur.h, it.height); }
+      if (it.hasEOL) { lines.push(cur); cur = null; }
+    }
+  }
+  if (cur) lines.push(cur);
+  const rows = lines.map(l => ({ ...l, t: l.t.replace(/\s+/g, ' ').trim() })).filter(l => l.t);
+  let out = '';
+  rows.forEach((l, i) => {
+    const p = rows[i - 1];
+    if (!p) { out = l.t; return; }
+    const gap = p.y - l.y, h = Math.max(p.h, l.h) || 1;
+    const sameX = Math.abs(p.x - l.x) < 2 && gap > 0, far = gap > h * 1.7;
+    const sameColumn = sameX && Math.abs(p.h - l.h) < 1;
+    // правый край колонки = самая длинная строка с тем же левым краем и кеглем
+    const right = Math.max(...rows.filter(q => Math.abs(q.x - l.x) < 2 && Math.abs(q.h - l.h) < 1).map(q => q.r));
+    const width = right - l.x;
+    const word = (l.r - l.x) * l.t.split(' ')[0].length / l.t.length;
+    const midSentence = !/[.!?:;»)]$/.test(p.t);
+    // фраза продолжается со строчной буквы (или с тире посреди предложения), и предыдущая строка не короткая
+    const continues = midSentence && p.r - p.x > width * 0.6 && gap < h * 2.6
+      && (/^[a-zа-яё]/.test(l.t) || (/^—\s/.test(l.t) && !/^—\s/.test(p.t)));
+    // строка дошла до края широкой колонки; в узких колонках так выглядят списки, их не склеиваем
+    const full = !far && width > h * 20 && !/^[•—–\-▪●]\s/.test(l.t) && p.r + word > right - h * 0.3;
+    const wrapped = sameColumn && (continues || full);
+    if (wrapped) out += (/[a-zа-яё]-$/i.test(p.t) ? '' : ' ') + l.t;
+    else out += (sameX && far ? '\n\n' : '\n') + l.t;
+  });
+  return out;
+}
+
 let pdfjs = null;
 async function pdfText(url) {
   try {
@@ -130,10 +170,7 @@ async function pdfText(url) {
     let text = '';
     for (let i = 1; i <= doc.numPages && text.length < PDF_MAX_CHARS; i++) {
       const page = await doc.getPage(i);
-      const c = await page.getTextContent();
-      let line = '';
-      for (const it of c.items) { line += it.str; if (it.hasEOL) line += '\n'; else if (it.str && !/\s$/.test(it.str)) line += ' '; }
-      text += line.replace(/[ \t]+\n/g, '\n') + '\n\n';
+      text += layoutText((await page.getTextContent()).items) + '\n\n';
     }
     await doc.destroy();
     stats.pdf++;
@@ -145,8 +182,10 @@ async function pdfText(url) {
   }
 }
 
+/** «Файл (1).pdf» → «Файл.pdf»: хвост браузера у повторно скачанных файлов. */
+const noCopySuffix = n => n.replace(/\s*\(\d{1,2}\)(?=\.[a-z0-9]{2,5}$)/i, '');
 function fileName(b, f) {
-  if (f.name) return f.name;
+  if (f.name) return noCopySuffix(f.name);
   const cap = (f.caption || []).map(x => x.plain_text).join('');
   if (cap) return cap;
   try { return decodeURIComponent(decodeURIComponent((f.file || f.external).url.split('?')[0].split('/').pop())); } catch (e) { return 'Файл'; }
