@@ -619,6 +619,10 @@
     }
 
     /** Экранирование данных из таблицы перед вставкой в HTML. */
+    /** Google Таблица превращает «90%» в число 0.9, а «100%» в 1: показываем снова процентами. */
+    function feedbackText(v) {
+      return typeof v === 'number' && v > 0 && v <= 1 ? Math.round(v * 1000) / 10 + '%' : String(v == null ? '' : v);
+    }
     function esc(v) {
       return String(v == null ? '' : v)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -1055,7 +1059,7 @@
             <div>
               <h5 class="text-xs font-black">${esc(d.title)}</h5>
               <span class="text-[10px] font-bold text-gray-500">Неделя ${esc(d.week_id)} • Попыток: ${esc(d.attempts)}</span>
-              ${d.feedback ? `<span class="text-[10px] font-bold text-gray-600 block">💬 ${esc(d.feedback)}</span>` : ''}
+              ${d.feedback ? `<span class="text-[10px] font-bold text-gray-600 block">💬 ${esc(feedbackText(d.feedback))}</span>` : ''}
             </div>
             <span class="bg-nbPink text-white border border-nbBorder px-2 py-0.5 rounded text-[10px] font-black uppercase">Хвост</span>
           </div>
@@ -1544,7 +1548,7 @@
             </div>
             <h5 class="text-[17px] font-extrabold leading-snug break-words">${esc(r.title)}</h5>
             ${r.timestamp ? `<span class="text-xs font-bold text-gray-500 block mt-1">${esc(r.timestamp)} • ${esc(r.evaluator)}</span>` : ''}
-            ${r.feedback ? `<span class="text-sm text-gray-700 font-bold block mt-1 break-words">💬 ${esc(r.feedback)}</span>` : ''}
+            ${r.feedback ? `<span class="text-sm text-gray-700 font-bold block mt-1 break-words">💬 ${esc(feedbackText(r.feedback))}</span>` : ''}
             <div class="flex flex-wrap gap-2 mt-3">${actions.join('')}</div>
           </div>
         `;
@@ -1692,7 +1696,7 @@
       document.getElementById('modal-student-title').innerText = `Студент: ${activeStudentName}`;
       document.getElementById('modal-selected-topic-display').innerText = `[Неделя ${record.week_id}] ${record.title}`;
       document.getElementById('modal-assessment-hidden-input').value = record.title;
-      document.getElementById('modal-feedback-input').value = record.feedback || '';
+      document.getElementById('modal-feedback-input').value = feedbackText(record.feedback);
 
       const quizInfo = record.form_url ? { form: record.form_url, sheet: record.responses_url } : null;
       const quickBox = document.getElementById('modal-quiz-quick-links');
