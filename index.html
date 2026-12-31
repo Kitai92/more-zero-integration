@@ -1183,7 +1183,9 @@
           showToast('Тест недоступен', data.status === 'На проверке' ? 'Уже отправлен, ждёт проверки' : 'Статус: ' + data.status);
           return;
         }
-        const draft = loadDraft(attemptId);
+        let draft = loadDraft(attemptId);
+        // Черновик начат до того, как из теста убрали вопросы другого бара: берём ответы по номерам вопросов
+        if (Array.isArray(draft) && draft.length > data.questions.length) draft = data.questions.map(q => draft[q.num - 1] || '');
         quizRun = {
           attempt_id: data.attempt_id, title: data.title, questions: data.questions,
           answers: Array.isArray(draft) && draft.length === data.questions.length ? draft : data.questions.map(() => '')

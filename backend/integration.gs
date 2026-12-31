@@ -21,8 +21,9 @@ const APP_URL = 'https://kitai92.github.io/more-zero-integration/';
 
 // Колонки листа Assessments (1-based)
 const A_COL = { ID: 1, WEEK: 2, TITLE: 3, TYPE: 4, COUNT: 5, PASSING: 6, DESC: 7, FORM: 8, RESPONSES: 9, BAR: 10 };
-// Quiz_Questions: Assessment_ID | Q_Num | Type (open/choice) | Question | Options (через «|») | Answer
-const Q_HEADERS = ['Assessment_ID', 'Q_Num', 'Type', 'Question', 'Options', 'Answer'];
+// Quiz_Questions: Assessment_ID | Q_Num | Type (open/choice) | Question | Options (через «|») | Answer | Bar
+// Bar пустой — вопрос для всех; More или Zero — только для стажёров этого бара
+const Q_HEADERS = ['Assessment_ID', 'Q_Num', 'Type', 'Question', 'Options', 'Answer', 'Bar'];
 // Quiz_Attempts
 const AT_HEADERS = ['Attempt_ID', 'Record_ID', 'Student_Name', 'Student_TG', 'Assessment_ID', 'Title', 'Status',
   'Prev_Status', 'Issued_By', 'Issued_By_TG', 'Issued_At', 'Submitted_At', 'Answers_JSON', 'Marks_JSON', 'Score',
@@ -1423,8 +1424,34 @@ function getQuestions(ss, assessmentId) {
       type: String(r[2]).trim() === 'choice' ? 'choice' : 'open',
       question: String(r[3]).trim(),
       options: String(r[4] || '').split('|').map(o => o.trim()).filter(Boolean),
-      answer: String(r[5] || '').trim()
+      answer: String(r[5] || '').trim(),
+      bar: String(r[6] || '').trim()
     }));
+}
+
+/**
+ * Вопросы конкретной попытки: общие + вопросы бара стажёра (колонка Bar в Quiz_Questions).
+ * Ответы хранятся по порядку, поэтому попытку, сданную до появления пометок (ответов столько же,
+ * сколько вопросов во всём тесте), показываем с полным набором — иначе ответы съедут.
+ */
+function getAttemptQuestions(ss, at) {
+  const all = getQuestions(ss, String(at.r[AT.Assessment_ID]));
+  const student = findStudentRow(ss, String(at.r[AT.Student_Name]).trim());
+  const bar = student ? student.data[S_COL.BAR - 1] : '';
+  const own = all.filter(q => barMatches(bar, q.bar));
+  if (own.length === all.length) return all;
+  let saved = [];
+  try { saved = JSON.parse(at.r[AT.Answers_JSON] || '[]'); } catch (err) {}
+  return saved.length === all.length ? all : own;
+}
+
+/** Ответы под текущий набор вопросов: если тест открыли ещё с полным набором, лишние ответы отбрасываем. */
+function alignAnswers(ss, at, qs, answers) {
+  if (answers.length === qs.length) return answers;
+  const all = getQuestions(ss, String(at.r[AT.Assessment_ID]));
+  if (answers.length !== all.length) return answers;
+  const keep = qs.map(q => q.num);
+  return answers.filter((a, i) => keep.indexOf(all[i].num) !== -1);
 }
 
 function findProgressRow(ss, recordId, studentName) {
@@ -1567,7 +1594,7 @@ function handleQuizGet(ss, me, body) {
   const at = findAttempt(ss, body.attempt_id);
   if (!at) return responseJSON({ success: false, error: 'Тест не найден' });
   if (me.role === 'trainee' && String(at.r[AT.Student_Name]) !== me.name) throw new AuthError('Это не твой тест.');
-  const qs = getQuestions(ss, String(at.r[AT.Assessment_ID]));
+  const qs = getAttemptQuestions(ss, at);
   return responseJSON({
     success: true,
     attempt_id: at.r[AT.Attempt_ID],
@@ -1590,8 +1617,8 @@ function handleQuizSubmit(ss, me, body) {
     if (String(at.r[AT.Student_Name]) !== me.name) throw new AuthError('Это не твой тест.');
     if (at.r[AT.Status] !== 'Выдано') return responseJSON({ success: false, error: 'Тест уже отправлен или отменён' });
 
-    const qs = getQuestions(ss, String(at.r[AT.Assessment_ID]));
-    const answers = Array.isArray(body.answers) ? body.answers : [];
+    const qs = getAttemptQuestions(ss, at);
+    const answers = alignAnswers(ss, at, qs, Array.isArray(body.answers) ? body.answers : []);
     const clean = qs.map((q, i) => String(answers[i] == null ? '' : answers[i]).slice(0, 3000));
     // Вопросы с вариантами проверяются автоматически
     const marks = qs.map((q, i) => q.type === 'choice' ? (normTitle(clean[i]) === normTitle(q.answer) ? 1 : 0) : null);
@@ -1621,7 +1648,7 @@ function handleQuizSubmit(ss, me, body) {
 function handleReviewGet(ss, me, body) {
   const at = findAttempt(ss, body.attempt_id);
   if (!at) return responseJSON({ success: false, error: 'Попытка не найдена' });
-  const qs = getQuestions(ss, String(at.r[AT.Assessment_ID]));
+  const qs = getAttemptQuestions(ss, at);
   const answers = JSON.parse(at.r[AT.Answers_JSON] || '[]');
   const marks = JSON.parse(at.r[AT.Marks_JSON] || '[]');
   const a = getAssessmentsIndex(ss).byId[String(at.r[AT.Assessment_ID])];
@@ -1656,7 +1683,7 @@ function handleReviewSubmit(ss, me, body) {
     if (!at) return responseJSON({ success: false, error: 'Попытка не найдена' });
     if (at.r[AT.Status] !== 'На проверке') return responseJSON({ success: false, error: 'Эта попытка уже проверена или ещё не отправлена' });
 
-    const qs = getQuestions(ss, String(at.r[AT.Assessment_ID]));
+    const qs = getAttemptQuestions(ss, at);
     const marks = (Array.isArray(body.marks) ? body.marks : []).slice(0, qs.length).map(m => m === 1 || m === true ? 1 : 0);
     while (marks.length < qs.length) marks.push(0);
     score = qs.length ? Math.round(marks.reduce((x, y) => x + y, 0) / qs.length * 1000) / 10 : 0;
